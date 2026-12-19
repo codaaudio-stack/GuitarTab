@@ -36,6 +36,9 @@ final class AudioInputEngine: @unchecked Sendable {
     let channel = SharedInt(0)
     /// Peak of each channel since the UI last read it.
     private(set) var peaks = PeakMeters(count: 0)
+    /// Raw copy of the chosen channel while a diagnostic recording runs (1 = recording).
+    let recording = SharedInt(0)
+    let recordRing = AudioRingBuffer(capacity: 1 << 18)
     /// Signalled by the audio thread whenever new samples arrive.
     let dataReady = DispatchSemaphore(value: 0)
 
@@ -123,6 +126,15 @@ final class AudioInputEngine: @unchecked Sendable {
         format = nil
     }
 
+    /// Takes the samples recorded since the last call.
+    func drainRecording() -> [Float] {
+        let n = recordRing.available
+        guard n > 0 else { return [] }
+        var out = [Float](repeating: 0, count: n)
+        let got = out.withUnsafeMutableBufferPointer { recordRing.read(into: $0.baseAddress!, count: n) }
+        return Array(out[0..<got])
+    }
+
     /// Reads and clears each channel's peak (linear, 0…1+).
     func takePeaks() -> [Float] { peaks.take() }
 
@@ -144,6 +156,7 @@ final class AudioInputEngine: @unchecked Sendable {
         let selected = channel.load()
         if selected < list.count, let data = list[selected].mData?.assumingMemoryBound(to: Float.self) {
             ring.write(data, count: n)
+            if recording.load() == 1 { _ = recordRing.write(data, count: n) }
             dataReady.signal()
         }
         return noErr

@@ -6,7 +6,7 @@ import GuitarKit
 import Observation
 
 /// What the analysis thread has heard most recently.
-struct ListenSnapshot {
+struct ListenSnapshot: Equatable {
     var note: Int?
     var cents: Double = 0
     var frequency: Double = 0
@@ -31,12 +31,10 @@ final class AnalysisWorker: @unchecked Sendable {
     private var snapshot = ListenSnapshot()
     private let running = SharedInt(0)
     private var thread: Thread?
-    // Diagnostic recording: raw samples of the chosen channel plus what the detectors read.
-    private var recording: [Float]?
-    private var recordTarget = 0
-    private var recordLog: [String] = []
-    private var recordInfo = ""
-    private var recordResult: Result<URL, Error>?
+    /// Detector readings collected during a diagnostic recording (nil when not logging).
+    private var recordLog: [String]?
+    /// Samples skipped because analysis fell behind real time.
+    let skippedSamples = SharedInt(0)
     /// Called on the analysis thread for every chord frame (for practice modes).
     var onChordFrame: (@Sendable (PolyphonicFrame, Double) -> Void)?
 
@@ -67,33 +65,16 @@ final class AnalysisWorker: @unchecked Sendable {
         lock.unlock()
     }
 
-    /// Starts capturing `seconds` of the raw input for diagnosis. `info` goes in the summary file.
-    func startRecording(seconds: Double, sampleRate: Double, info: String) {
-        lock.lock()
-        recording = []
-        recording?.reserveCapacity(Int(seconds * sampleRate) + 4096)
-        recordTarget = Int(seconds * sampleRate)
-        recordLog = ["time_s,kind,detail"]
-        recordInfo = info
-        recordResult = nil
-        lock.unlock()
+    /// Starts or stops collecting detector readings; stopping returns them.
+    func startLog() {
+        lock.lock(); recordLog = ["time_s,kind,detail"]; lock.unlock()
     }
 
-    /// Progress 0…1 while recording, nil otherwise; and the finished file once saved.
-    func recordingStatus() -> (progress: Double?, result: Result<URL, Error>?) {
+    func stopLog() -> [String] {
         lock.lock(); defer { lock.unlock() }
-        let progress = recording.map { Double($0.count) / Double(max(recordTarget, 1)) }
-        let result = recordResult
-        if result != nil { recordResult = nil }
-        return (progress, result)
-    }
-
-    private func finishRecording(_ samples: [Float], log: [String], info: String, sampleRate: Double) {
-        DispatchQueue.global(qos: .utility).async { [weak self] in
-            let result = Result { try DiagnosticRecording.save(samples: samples, sampleRate: sampleRate, log: log, info: info) }
-            guard let self else { return }
-            self.lock.lock(); self.recordResult = result; self.lock.unlock()
-        }
+        let log = recordLog ?? []
+        recordLog = nil
+        return log
     }
 
     func read() -> ListenSnapshot {
@@ -126,23 +107,25 @@ final class AnalysisWorker: @unchecked Sendable {
             }
             lock.unlock()
 
+            // If analysis ever falls behind (a busy machine), jump to the newest audio instead
+            // of working through stale sound: a tuner must show what is playing now.
+            let backlog = engine.ring.available
+            let limit = Int(current.sampleRate * 0.15)
+            if backlog > limit {
+                var drop = backlog - limit / 2
+                while drop > 0 {
+                    let n = scratch.withUnsafeMutableBufferPointer { engine.ring.read(into: $0.baseAddress!, count: min(1024, drop)) }
+                    if n == 0 { break }
+                    drop -= n
+                    skippedSamples.store(skippedSamples.load() + n)
+                }
+                analyzer.reset()
+            }
             while true {
                 let n = scratch.withUnsafeMutableBufferPointer { engine.ring.read(into: $0.baseAddress!, count: 1024) }
                 if n == 0 { break }
                 let events = scratch.withUnsafeBufferPointer { analyzer.process(UnsafeBufferPointer(rebasing: $0[0..<n])) }
                 for event in events { handle(event, &stabilizer, current) }
-                lock.lock()
-                if recording != nil {
-                    recording!.append(contentsOf: scratch[0..<n])
-                    if recording!.count >= recordTarget {
-                        let samples = recording!, log = recordLog, info = recordInfo
-                        recording = nil
-                        lock.unlock()
-                        finishRecording(samples, log: log, info: info, sampleRate: current.sampleRate)
-                        continue
-                    }
-                }
-                lock.unlock()
             }
         }
     }
@@ -152,9 +135,9 @@ final class AnalysisWorker: @unchecked Sendable {
         case let .pitch(reading, time):
             let note = stabilizer.update(reading)
             lock.lock()
-            if recording != nil {
+            if recordLog != nil {
                 let r = reading.map { String(format: "%.2f Hz clarity %.3f level %.5f", $0.frequency, $0.clarity, $0.level) } ?? "none"
-                recordLog.append(String(format: "%.4f,pitch,", time) + r + (note.map { " -> note \($0) \(String(format: "%+.1f", stabilizer.cents))c" } ?? ""))
+                recordLog?.append(String(format: "%.4f,pitch,", time) + r + (note.map { " -> note \($0) \(String(format: "%+.1f", stabilizer.cents))c" } ?? ""))
             }
             snapshot.note = note
             snapshot.cents = stabilizer.cents
@@ -166,9 +149,9 @@ final class AnalysisWorker: @unchecked Sendable {
                 ? ChordRecognizer.identify(frame, style: config.style, limit: 1, lowestNote: config.lowestNote).first?.chord.prettySymbol
                 : nil
             lock.lock()
-            if recording != nil {
+            if recordLog != nil {
                 let notes = frame.notes.map { "\($0.midi):\(String(format: "%.2f", $0.strength))" }.joined(separator: " ")
-                recordLog.append(String(format: "%.4f,chord,level %.5f ", time, frame.level) + notes + " " + (name ?? ""))
+                recordLog?.append(String(format: "%.4f,chord,level %.5f ", time, frame.level) + notes + " " + (name ?? ""))
             }
             snapshot.chord = frame
             snapshot.chordName = name
@@ -281,7 +264,44 @@ final class AudioMonitor {
         """
         lastRecording = nil
         recordingProgress = 0
-        worker.startRecording(seconds: 15, sampleRate: format.sampleRate, info: info)
+        recordInfo = info
+        recordSamples = []
+        recordSamples.reserveCapacity(Int(format.sampleRate * (Self.recordSeconds + 1)))
+        recordTarget = Int(format.sampleRate * Self.recordSeconds)
+        recordStarted = Date()
+        _ = engine.drainRecording()
+        worker.startLog()
+        engine.recording.store(1)
+    }
+
+    private static let recordSeconds = 15.0
+    @ObservationIgnored private var recordSamples: [Float] = []
+    @ObservationIgnored private var recordTarget = 0
+    private var recordStarted: Date?
+    @ObservationIgnored private var recordInfo = ""
+
+    /// Collects recorded audio; stops at the target length, or after a timeout whatever happens.
+    private func pumpRecording() {
+        guard let started = recordStarted else { return }
+        recordSamples.append(contentsOf: engine.drainRecording())
+        recordingProgress = min(Double(recordSamples.count) / Double(max(recordTarget, 1)), 1)
+        let timedOut = Date().timeIntervalSince(started) > Self.recordSeconds + 5
+        guard recordSamples.count >= recordTarget || timedOut || status != .running else { return }
+        engine.recording.store(0)
+        recordStarted = nil
+        let log = worker?.stopLog() ?? []
+        let skipped = worker?.skippedSamples.load() ?? 0
+        let overruns = engine.ring.overruns.load(ordering: .relaxed)
+        let info = recordInfo + "\nanalysis skipped samples: \(skipped)\ncapture ring overruns: \(overruns)\ntimed out: \(timedOut)\n"
+        let samples = recordSamples, rate = format?.sampleRate ?? 48000
+        recordSamples = []
+        Task { [weak self] in
+            let result = await Task.detached(priority: .utility) {
+                Result { try DiagnosticRecording.save(samples: samples, sampleRate: rate, log: log, info: info) }
+            }.value
+            self?.lastRecording = result
+            self?.recordingProgress = nil
+        }
     }
 
     /// Re-reads tuning, gate and reference pitch.
@@ -326,6 +346,13 @@ final class AudioMonitor {
     }
 
     private func stop() {
+        if recordStarted != nil {
+            engine.recording.store(0)
+            recordStarted = nil
+            recordSamples = []
+            recordingProgress = nil
+            _ = worker?.stopLog()
+        }
         timer?.invalidate()
         timer = nil
         worker?.stop()
@@ -375,11 +402,11 @@ final class AudioMonitor {
         }
     }
 
-    // MARK: UI updates (60 per second)
+    // MARK: UI updates (30 per second)
 
     private func startTimer() {
         timer?.invalidate()
-        let t = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self] _ in
+        let t = Timer(timeInterval: 1.0 / 30, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }
         }
         RunLoop.main.add(t, forMode: .common)
@@ -388,18 +415,21 @@ final class AudioMonitor {
 
     private func tick() {
         let peaks = engine.takePeaks()
-        if channelLevels.count != peaks.count { channelLevels = Array(repeating: -120, count: peaks.count) }
+        var levels = channelLevels.count == peaks.count ? channelLevels : Array(repeating: -120, count: peaks.count)
+        var changed = levels.count != channelLevels.count
         for i in peaks.indices {
             let db = peaks[i] > 0 ? 20 * log10(peaks[i]) : -120
             // Fast attack, slow release, like a hardware meter.
-            channelLevels[i] = db > channelLevels[i] ? db : max(db, channelLevels[i] - 1.2)
+            let next = db > levels[i] ? db : max(db, levels[i] - 2.4)
+            if abs(next - levels[i]) > 0.25 { levels[i] = next; changed = true }
         }
+        // Assign once, and only on a visible change, so SwiftUI doesn't redraw every tick.
+        if changed { channelLevels = levels }
         if let worker {
-            heard = worker.read()
-            let rec = worker.recordingStatus()
-            if let result = rec.result { lastRecording = result; recordingProgress = nil }
-            else if let p = rec.progress { recordingProgress = min(p, 1) }
+            let latest = worker.read()
+            if latest != heard { heard = latest }
         }
+        pumpRecording()
 
         if findingGuitar, let started = findStarted {
             for i in peaks.indices where i < findPeaks.count { findPeaks[i] = max(findPeaks[i], peaks[i]) }
