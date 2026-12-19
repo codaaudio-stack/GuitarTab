@@ -155,7 +155,7 @@ public enum VoicingGenerator {
         score += Double(fingering.barres.filter { $0.finger != 1 || $0.toString - $0.fromString < 3 }.count) * 0.5
         if span == 3 { score += 1.0 }
         if span >= 4 { score += 2.8 }
-        if minFret > 0 { score += min(Double(minFret), 12) * 0.08 }
+        if minFret > 0 { score += min(Double(minFret), 12) * 0.22 }
         score += Double(interiorMutes) * 1.4
         // Fuller voicings sound better and are what most players expect.
         switch sounding.count {
@@ -167,15 +167,18 @@ public enum VoicingGenerator {
         // Open strings make low shapes easier, but ringing next to high frets sounds and feels odd.
         let openStrings = sounding.filter { frets[$0] == 0 }.count
         if openStrings > 0 {
-            if maxFret <= 4 {
-                score -= 0.3 * Double(openStrings)
+            if maxFret <= 3 {
+                score -= 0.3 * Double(openStrings)          // classic open chords
             } else {
-                score += 1.0 + 0.35 * Double(maxFret - 4)
+                score += 0.9 * Double(openStrings) + 0.35 * Double(max(0, maxFret - 4))
             }
         }
         // Bass-side muted strings are easy; treble-side mutes need deliberate damping.
-        let trebleMutes = (sounding.last! + 1 ..< tuning.stringCount).count
-        score += Double(trebleMutes) * 0.25
+        let trebleMutes = tuning.stringCount - 1 - sounding.last!
+        score += Double(trebleMutes) * 0.8
+        // The shapes players learn first: five or six strings in a row, rooted on one of the two lowest strings.
+        let isFullShape = sounding.count >= tuning.stringCount - 1 && interiorMutes == 0 && trebleMutes == 0 && lowest <= 1
+        if isFullShape { score -= 1.5 }
 
         return Voicing(frets: frets, fingers: fingering.fingers, barres: fingering.barres, difficulty: max(0, score))
     }

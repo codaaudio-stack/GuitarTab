@@ -82,6 +82,13 @@ final class VoicingTests: XCTestCase {
         XCTAssertEqual(shapes("C", "maj").first, "x32010")
     }
 
+    func testClassicShapesComeFirst() {
+        XCTAssertEqual(shapes("C#", "m").first, "x46654")
+        XCTAssertEqual(shapes("F", "maj").first, "133211")
+        XCTAssertEqual(shapes("G", "maj").first, "320003")
+        XCTAssertEqual(shapes("E", "m").first, "022000")
+    }
+
     func testBarreAndFingers() {
         let chord = Chord(root: SpelledNote.parse("F")!, type: .named("maj"))
         let f = VoicingGenerator.voicings(for: chord, tuning: .standard).first { $0.shape == "133211" }!

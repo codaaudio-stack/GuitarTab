@@ -193,21 +193,39 @@ struct VoicingStrip: View {
     @Binding var selected: Int
     @Namespace private var highlight
 
+    private func step(_ delta: Int) {
+        guard !voicings.isEmpty else { return }
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
+            selected = (selected + delta + voicings.count) % voicings.count
+        }
+    }
+
     var body: some View {
-        HStack(spacing: 14) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 6) {
-                    ForEach(voicings.indices, id: \.self) { index in
-                        Chip(title: "\(index + 1)", isSelected: index == selected, namespace: highlight, highlightID: "voicing", minWidth: 34) {
-                            withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) { selected = index }
+        HStack(spacing: 10) {
+            StepButton(symbol: "chevron.left", help: "Previous voicing (←)") { step(-1) }
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(voicings.indices, id: \.self) { index in
+                            Chip(title: "\(index + 1)", isSelected: index == selected, namespace: highlight, highlightID: "voicing", minWidth: 34) {
+                                withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) { selected = index }
+                            }
+                            .id(index)
                         }
                     }
+                    .padding(.vertical, 2)
                 }
-                .padding(.vertical, 2)
+                .onChange(of: selected) { _, new in
+                    withAnimation { proxy.scrollTo(new, anchor: .center) }
+                }
             }
+            StepButton(symbol: "chevron.right", help: "Next voicing (→)") { step(1) }
             if voicings.indices.contains(selected) {
                 let v = voicings[selected]
-                HStack(spacing: 8) {
+                HStack(spacing: 10) {
+                    Text(v.shape)
+                        .font(.system(size: 13, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(Theme.textPrimary)
                     DifficultyMeter(value: v.difficulty)
                     Text(v.baseFret == 0 ? "Open" : "Fret \(v.baseFret)")
                         .font(.system(size: 12, weight: .medium).monospacedDigit())
@@ -216,7 +234,26 @@ struct VoicingStrip: View {
                 .fixedSize()
             }
         }
-        .frame(height: 34)
+        .frame(height: 38)
+    }
+}
+
+private struct StepButton: View {
+    let symbol: String
+    let help: String
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 12, weight: .bold))
+                .foregroundStyle(Theme.controlText)
+                .frame(width: 34, height: 34)
+                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.control))
+                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.panelStroke))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(help)
     }
 }
 
