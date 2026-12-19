@@ -198,14 +198,47 @@ struct FretboardView: View {
         context.fill(Path(roundedRect: nutRect, cornerRadius: 2), with: .color(palette.nut))
         context.stroke(Path(roundedRect: nutRect, cornerRadius: 2), with: .color(Color.black.opacity(0.15)), lineWidth: 0.5)
 
-        // Strings: thicker for lower strings
+        // Strings, drawn like real electric strings: true-to-scale gauges, plain steel on top,
+        // round-wound nickel below, with a metallic sheen and a soft shadow on the wood.
+        let x0 = min(nutX, layout.wireX(fretCount)) - 2
+        let x1 = max(nutX, layout.wireX(fretCount))
+        let scale = min(layout.stringSpacing / 30, 1.4) * 82   // px per inch of gauge
         for s in 0..<tuning.stringCount {
+            let string = GuitarString.at(index: s, of: tuning.stringCount)
             let y = layout.stringY(s)
-            let thickness = 0.8 + CGFloat(tuning.stringCount - 1 - s) * 0.32
-            var line = Path()
-            line.move(to: CGPoint(x: min(nutX, layout.wireX(fretCount)), y: y))
-            line.addLine(to: CGPoint(x: max(nutX, layout.wireX(fretCount)), y: y))
-            context.stroke(line, with: .color(palette.string.opacity(0.85)), lineWidth: thickness)
+            let width = max(1.1, CGFloat(string.gauge) * scale)
+            let rect = CGRect(x: x0, y: y - width / 2, width: x1 - x0, height: width)
+
+            // Shadow on the fretboard
+            context.fill(Path(rect.offsetBy(dx: 0, dy: width * 0.45 + 0.8)),
+                         with: .color(Color.black.opacity(0.22)))
+
+            // Metal body: dark edges, bright highlight just above center
+            let colors = string.isWound ? GuitarString.nickel : GuitarString.steel
+            context.fill(Path(rect), with: .linearGradient(
+                Gradient(stops: [
+                    .init(color: colors[0], location: 0),
+                    .init(color: colors[1], location: 0.35),
+                    .init(color: colors[2], location: 0.6),
+                    .init(color: colors[0], location: 1),
+                ]),
+                startPoint: CGPoint(x: 0, y: rect.minY), endPoint: CGPoint(x: 0, y: rect.maxY)))
+
+            // Windings: fine diagonal ridges along wound strings
+            if string.isWound {
+                context.drawLayer { wind in
+                    wind.clip(to: Path(rect))
+                    let pitch = max(1.6, width * 0.42)
+                    var ridges = Path()
+                    var x = rect.minX
+                    while x < rect.maxX {
+                        ridges.move(to: CGPoint(x: x, y: rect.maxY))
+                        ridges.addLine(to: CGPoint(x: x + width * 0.45, y: rect.minY))
+                        x += pitch
+                    }
+                    wind.stroke(ridges, with: .color(Color.black.opacity(0.32)), lineWidth: max(0.5, pitch * 0.32))
+                }
+            }
         }
     }
 }
@@ -248,4 +281,24 @@ struct NoteDot: View {
         .opacity(marker.state == .dimmed ? 0.35 : 1)
         .animation(.spring(response: 0.3, dampingFraction: 0.6), value: marker.state)
     }
+}
+
+/// Gauges and finishes of a light electric set (.010-.046, plus .059 for a 7th string).
+struct GuitarString {
+    let gauge: Double
+    let isWound: Bool
+
+    /// Gauges from the highest string down.
+    private static let set: [Double] = [0.010, 0.013, 0.017, 0.026, 0.036, 0.046, 0.059, 0.074]
+
+    /// `index` counts from the lowest string (0), as the tuning does.
+    static func at(index: Int, of count: Int) -> GuitarString {
+        let fromTop = count - 1 - index
+        let gauge = set[min(fromTop, set.count - 1)]
+        return GuitarString(gauge: gauge, isWound: gauge >= 0.020)
+    }
+
+    /// Edge, highlight, midtone.
+    static let steel = [Color(hex: 0x6F757D), Color(hex: 0xF4F6F8), Color(hex: 0xB4BAC2)]
+    static let nickel = [Color(hex: 0x5E574B), Color(hex: 0xEDE6D6), Color(hex: 0xA79E8C)]
 }
