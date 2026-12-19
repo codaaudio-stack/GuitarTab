@@ -9,7 +9,7 @@ struct GuitarTabApp: App {
         WindowGroup {
             RootView()
                 .environment(settings)
-                .frame(minWidth: 1040, minHeight: 700)
+                .frame(minWidth: 1100, minHeight: 760)
                 .preferredColorScheme(.dark)
         }
         .windowStyle(.hiddenTitleBar)

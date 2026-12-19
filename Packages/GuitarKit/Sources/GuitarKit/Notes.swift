@@ -135,6 +135,39 @@ public struct Interval: Hashable, Codable, Sendable, CustomStringConvertible {
         return prefix + String(degree)
     }
 
+    /// Full name such as "Minor 3rd" or "Perfect 5th". The root is called "Root".
+    public var fullName: String {
+        if degree == 1 { return "Root" }
+        let simple = (degree - 1) % 7 + 1
+        let perfect = [1, 4, 5].contains(simple)
+        let diff = semitones - Interval.naturalSemitones(degree: degree)
+        let quality: String
+        switch (perfect, diff) {
+        case (true, 0): quality = "Perfect"
+        case (true, -1), (false, -2): quality = "Diminished"
+        case (false, -1): quality = "Minor"
+        case (false, 0): quality = "Major"
+        case (_, 1): quality = "Augmented"
+        case (_, -2): quality = "Doubly diminished"
+        default: quality = diff > 0 ? "Doubly augmented" : "Diminished"
+        }
+        return quality + " " + Interval.ordinal(degree)
+    }
+
+    /// The job this step does in a chord, for example "3rd", "7th", "9th".
+    static func ordinal(_ n: Int) -> String {
+        switch n % 100 {
+        case 11, 12, 13: return "\(n)th"
+        default:
+            switch n % 10 {
+            case 1: return "\(n)st"
+            case 2: return "\(n)nd"
+            case 3: return "\(n)rd"
+            default: return "\(n)th"
+            }
+        }
+    }
+
     /// Parses "1", "b3", "#11", "bb7" and so on.
     public static func parse(_ text: String) -> Interval? {
         var shift = 0

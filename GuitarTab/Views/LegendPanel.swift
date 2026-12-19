@@ -1,0 +1,173 @@
+import SwiftUI
+import GuitarKit
+
+/// A small key that explains the dots, and changes with the label style
+/// (Fingers, Intervals or Notes) and with the chord and voicing on screen.
+struct LegendPanel: View {
+    let chord: Chord
+    let voicing: Voicing?
+    let tuning: Tuning
+    let style: NoteLabelStyle
+
+    @AppStorage("legendExpanded") private var expanded = true
+
+    /// Pitch classes that sound in the current voicing.
+    private var sounding: Set<PitchClass> {
+        guard let voicing else { return [] }
+        return Set(voicing.midiNotes(in: tuning).map(PitchClass.init))
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Button {
+                withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { expanded.toggle() }
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "info.circle")
+                    Text("KEY · \(style.title.uppercased())")
+                        .font(.system(size: 10, weight: .bold, design: .rounded))
+                        .tracking(0.8)
+                        .contentTransition(.opacity)
+                    Spacer()
+                    Image(systemName: "chevron.down")
+                        .rotationEffect(.degrees(expanded ? 0 : -90))
+                }
+                .foregroundStyle(Theme.textSecondary)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            if expanded {
+                VStack(alignment: .leading, spacing: 10) {
+                    dotKey
+                    Divider().overlay(Theme.panelStroke)
+                    switch style {
+                    case .fingers: fingerKey
+                    case .intervals, .notes: toneList
+                    }
+                    if let voicing {
+                        Divider().overlay(Theme.panelStroke)
+                        voicingSummary(voicing)
+                    }
+                }
+                .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+        }
+        .padding(12)
+        .frame(width: 250)
+        .glassPanel(cornerRadius: 14)
+        .animation(.easeInOut(duration: 0.2), value: style)
+        .animation(.easeInOut(duration: 0.2), value: chord.id)
+    }
+
+    // MARK: Sections
+
+    private var dotKey: some View {
+        let columns = [GridItem(.flexible(), alignment: .leading), GridItem(.flexible(), alignment: .leading)]
+        return LazyVGrid(columns: columns, alignment: .leading, spacing: 7) {
+            KeyRow(symbol: AnyView(SwatchDot(role: .root)), text: "Root (\(chord.root.pretty))")
+            KeyRow(symbol: AnyView(SwatchDot(role: .chordTone)), text: "Chord tone")
+            KeyRow(symbol: AnyView(SwatchDot(role: .open)), text: "Open string")
+            KeyRow(symbol: AnyView(Image(systemName: "xmark").font(.system(size: 9, weight: .heavy)).foregroundStyle(Theme.coral)),
+                   text: "Don't play")
+            if style == .fingers {
+                KeyRow(symbol: AnyView(Capsule().fill(Theme.accentGradient.opacity(0.6)).frame(width: 7, height: 16)),
+                       text: "Barre")
+            }
+        }
+    }
+
+    private var fingerKey: some View {
+        let fingers = [("1", "Index"), ("2", "Middle"), ("3", "Ring"), ("4", "Pinky")]
+        let columns = [GridItem(.flexible(), alignment: .leading), GridItem(.flexible(), alignment: .leading)]
+        return VStack(alignment: .leading, spacing: 7) {
+            Text("Numbers are fretting fingers")
+                .font(.system(size: 10.5, design: .rounded))
+                .foregroundStyle(Theme.textTertiary)
+            LazyVGrid(columns: columns, alignment: .leading, spacing: 7) {
+                ForEach(fingers, id: \.0) { number, name in
+                    KeyRow(symbol: AnyView(NumberBadge(text: number)), text: name)
+                }
+            }
+        }
+    }
+
+    /// One row per chord tone: interval, name and note, dimmed when this voicing leaves it out.
+    private var toneList: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(style == .intervals ? "Numbers are steps from the root" : "Letters are the note names")
+                .font(.system(size: 10.5, design: .rounded))
+                .foregroundStyle(Theme.textTertiary)
+            ForEach(Array(chord.type.intervals.enumerated()), id: \.offset) { index, interval in
+                let note = chord.notes[index]
+                let present = sounding.isEmpty || sounding.contains(note.pitchClass)
+                HStack(spacing: 8) {
+                    NumberBadge(text: style == .intervals ? interval.description : note.pretty,
+                                isRoot: interval.degree == 1)
+                    Text(interval.fullName)
+                        .font(.system(size: 11.5, weight: .medium, design: .rounded))
+                        .foregroundStyle(Theme.textPrimary)
+                    Spacer(minLength: 4)
+                    Text(style == .intervals ? note.pretty : interval.description)
+                        .font(.system(size: 11, weight: .semibold, design: .rounded))
+                        .foregroundStyle(Theme.textSecondary)
+                }
+                .opacity(present ? 1 : 0.38)
+                .help(present ? "" : "Left out of this voicing")
+            }
+            if chord.notes.contains(where: { !sounding.isEmpty && !sounding.contains($0.pitchClass) }) {
+                Text("Faded steps are left out of this voicing")
+                    .font(.system(size: 10, design: .rounded))
+                    .foregroundStyle(Theme.textTertiary)
+            }
+        }
+    }
+
+    private func voicingSummary(_ voicing: Voicing) -> some View {
+        HStack(spacing: 10) {
+            Label(voicing.shape, systemImage: "hand.raised")
+                .font(.system(size: 11, weight: .semibold, design: .monospaced))
+            Spacer()
+            Text("\(voicing.soundingStrings.count) strings")
+            Text(voicing.baseFret == 0 ? "Open" : "Fret \(voicing.baseFret)")
+        }
+        .font(.system(size: 10.5, weight: .medium, design: .rounded))
+        .foregroundStyle(Theme.textSecondary)
+        .lineLimit(1)
+    }
+}
+
+private struct KeyRow: View {
+    let symbol: AnyView
+    let text: String
+    var body: some View {
+        HStack(spacing: 7) {
+            symbol.frame(width: 18, height: 18)
+            Text(text)
+                .font(.system(size: 11.5, weight: .medium, design: .rounded))
+                .foregroundStyle(Theme.textPrimary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+        }
+    }
+}
+
+private struct SwatchDot: View {
+    let role: FretMarker.Role
+    var body: some View {
+        NoteDot(marker: FretMarker(string: 0, fret: 0, label: "", role: role), diameter: 14)
+    }
+}
+
+private struct NumberBadge: View {
+    let text: String
+    var isRoot = false
+    var body: some View {
+        Text(text)
+            .font(.system(size: 10.5, weight: .bold, design: .rounded))
+            .foregroundStyle(Color.black.opacity(0.8))
+            .frame(minWidth: 18, minHeight: 18)
+            .padding(.horizontal, text.count > 2 ? 3 : 0)
+            .background(Capsule().fill(isRoot ? Theme.coral : Theme.amber))
+    }
+}

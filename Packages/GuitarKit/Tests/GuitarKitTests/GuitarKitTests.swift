@@ -17,6 +17,18 @@ final class NoteTests: XCTestCase {
         XCTAssertEqual(g13.notes.map(\.description), ["G", "B", "D", "F", "A", "E"])
     }
 
+    func testIntervalNames() {
+        XCTAssertEqual(Interval.parse("1")!.fullName, "Root")
+        XCTAssertEqual(Interval.parse("b3")!.fullName, "Minor 3rd")
+        XCTAssertEqual(Interval.parse("4")!.fullName, "Perfect 4th")
+        XCTAssertEqual(Interval.parse("b5")!.fullName, "Diminished 5th")
+        XCTAssertEqual(Interval.parse("#5")!.fullName, "Augmented 5th")
+        XCTAssertEqual(Interval.parse("bb7")!.fullName, "Diminished 7th")
+        XCTAssertEqual(Interval.parse("b7")!.fullName, "Minor 7th")
+        XCTAssertEqual(Interval.parse("#11")!.fullName, "Augmented 11th")
+        XCTAssertEqual(Interval.parse("13")!.fullName, "Major 13th")
+    }
+
     func testPrettySymbols() {
         let chord = Chord(root: SpelledNote.parse("Bb")!, type: .named("m7b5"))
         XCTAssertEqual(chord.symbol, "Bbm7b5")

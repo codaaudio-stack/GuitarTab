@@ -28,26 +28,33 @@ struct ChordBrowserView: View {
 
     var body: some View {
         VStack(spacing: 18) {
-            ChordHeader(chord: chord)
-                .padding(.top, 8)
-
-            HStack {
-                Picker("View", selection: $displayMode) {
-                    ForEach(ChordDisplayMode.allCases) { Text($0.rawValue).tag($0) }
+            HStack(alignment: .top, spacing: 16) {
+                VStack(alignment: .leading, spacing: 18) {
+                    ChordHeader(chord: chord)
+                    HStack(spacing: 12) {
+                        Picker("View", selection: $displayMode) {
+                            ForEach(ChordDisplayMode.allCases) { Text($0.rawValue).tag($0) }
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                        .frame(width: 200)
+                        Picker("Labels", selection: Bindable(settings).labelStyle) {
+                            ForEach(NoteLabelStyle.allCases) { Text($0.title).tag($0) }
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                        .frame(width: 240)
+                        Spacer(minLength: 0)
+                    }
                 }
-                .pickerStyle(.segmented)
-                .frame(width: 220)
-                Spacer()
-                Picker("Labels", selection: Bindable(settings).labelStyle) {
-                    ForEach(NoteLabelStyle.allCases) { Text($0.title).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                .frame(width: 250)
+                Spacer(minLength: 0)
+                LegendPanel(chord: chord, voicing: voicing, tuning: settings.tuning, style: settings.labelStyle)
             }
+            .padding(.top, 8)
 
             display
                 .frame(maxWidth: .infinity)
-                .frame(height: 280)
+                .frame(minHeight: 220, maxHeight: 300)
                 .padding(18)
                 .glassPanel(cornerRadius: 22)
 
@@ -121,21 +128,24 @@ struct ChordHeader: View {
     let chord: Chord
 
     var body: some View {
-        VStack(spacing: 10) {
-            Text(chord.prettySymbol)
-                .font(.system(size: 54, weight: .bold, design: .rounded))
-                .foregroundStyle(Theme.accentGradient)
-                .contentTransition(.numericText())
-                .animation(.spring(response: 0.35, dampingFraction: 0.8), value: chord.symbol)
-            Text(chord.displayName)
-                .font(.system(size: 15, weight: .medium, design: .rounded))
-                .foregroundStyle(Theme.textSecondary)
-            HStack(spacing: 10) {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline, spacing: 14) {
+                Text(chord.prettySymbol)
+                    .font(.system(size: 50, weight: .bold, design: .rounded))
+                    .foregroundStyle(Theme.accentGradient)
+                    .contentTransition(.numericText())
+                    .animation(.spring(response: 0.35, dampingFraction: 0.8), value: chord.symbol)
+                Text(chord.displayName)
+                    .font(.system(size: 15, weight: .medium, design: .rounded))
+                    .foregroundStyle(Theme.textSecondary)
+                TierBadge(tier: chord.type.tier)
+            }
+            HStack(spacing: 8) {
                 InfoPill(title: "Symbols", value: chord.type.symbols.map { $0.isEmpty ? "maj" : $0 }.joined(separator: "  "))
                 InfoPill(title: "Steps", value: chord.type.formula)
                 InfoPill(title: "Notes", value: chord.notes.map(\.pretty).joined(separator: "  "))
-                TierBadge(tier: chord.type.tier)
             }
+            .lineLimit(1)
         }
     }
 }
