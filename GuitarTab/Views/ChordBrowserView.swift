@@ -51,7 +51,7 @@ struct ChordBrowserView: View {
                         Spacer(minLength: 0)
                     }
                 }
-                Spacer(minLength: 0)
+                .fixedSize(horizontal: true, vertical: false)
                 LegendPanel(chord: chord, voicing: voicing, tuning: settings.tuning, style: settings.labelStyle)
             }
             .frame(height: LegendPanel.maxHeight, alignment: .top)

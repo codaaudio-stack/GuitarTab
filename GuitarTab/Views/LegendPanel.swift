@@ -22,79 +22,107 @@ struct LegendPanel: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Button {
-                withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { expanded.toggle() }
-            } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "info.circle")
-                    Text("KEY · \(style.title.uppercased())")
-                        .font(.system(size: 10, weight: .bold))
-                        .tracking(0.8)
-                        .contentTransition(.opacity)
-                    Spacer()
-                    Image(systemName: "chevron.down")
-                        .rotationEffect(.degrees(expanded ? 0 : -90))
-                }
-                .foregroundStyle(Theme.textSecondary)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-
-            if expanded {
-                HStack(alignment: .top, spacing: 14) {
-                    column { toneList }
-                        .frame(width: 190)
-                    Divider().overlay(Theme.panelStroke)
-                    column {
-                        dotKey
-                        if let voicing { voicingSummary(voicing) }
+        if expanded {
+            VStack(alignment: .leading, spacing: 10) {
+                header
+                // A wide strip: each section gets its own column with room to read in full.
+                HStack(alignment: .top, spacing: 18) {
+                    section("Notes in this chord", minWidth: 210) { toneList }
+                    divider
+                    section("Symbols", minWidth: 170) { dotKey }
+                    divider
+                    if let voicing {
+                        section("Frets, low → high string", minWidth: 230) { voicingSummary(voicing) }
                     }
-                    .frame(width: 200)
                     if style == .fingers {
-                        Divider().overlay(Theme.panelStroke)
-                        column { fingerKey }
-                            .frame(width: 96)
+                        divider
+                        section("Fingers", minWidth: 110) { fingerKey }
                             .transition(.opacity.combined(with: .move(edge: .trailing)))
                     }
                 }
-                .frame(maxHeight: Self.maxHeight - 44, alignment: .top)
-                .transition(.opacity)
+                .frame(maxWidth: .infinity, maxHeight: Self.maxHeight - 52, alignment: .topLeading)
             }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .glassPanel(cornerRadius: 16)
+            .animation(.easeInOut(duration: 0.2), value: style)
+            .animation(.easeInOut(duration: 0.2), value: chord.id)
+            .transition(.opacity)
+        } else {
+            // Hidden: only a small button to bring the key back.
+            HStack {
+                Spacer()
+                Button {
+                    withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { expanded = true }
+                } label: {
+                    Label("Show key", systemImage: "info.circle")
+                        .font(.system(size: 12, weight: .semibold))
+                        .padding(.horizontal, 12)
+                        .frame(height: 30)
+                        .background(Capsule().fill(Theme.control))
+                        .overlay(Capsule().strokeBorder(Theme.panelStroke))
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(Theme.textSecondary)
+            }
+            .transition(.opacity)
         }
-        .padding(12)
-        .fixedSize(horizontal: true, vertical: false)
-        .glassPanel(cornerRadius: 14)
-        .animation(.easeInOut(duration: 0.2), value: style)
-        .animation(.easeInOut(duration: 0.2), value: chord.id)
     }
 
-    /// One column of the key. Scrolls only if a very large chord overflows it.
-    private func column<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
-        let body = VStack(alignment: .leading, spacing: 10) { content() }
+    private var header: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "info.circle")
+            Text("KEY · \(style.title.uppercased())")
+                .font(.system(size: 10, weight: .bold))
+                .tracking(0.8)
+            Spacer()
+            Button {
+                withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { expanded = false }
+            } label: {
+                Label("Hide", systemImage: "chevron.up")
+                    .font(.system(size: 11, weight: .semibold))
+            }
+            .buttonStyle(.plain)
+        }
+        .foregroundStyle(Theme.textSecondary)
+    }
+
+    private var divider: some View {
+        Rectangle().fill(Theme.panelStroke).frame(width: 1).frame(maxHeight: .infinity)
+    }
+
+    /// One titled column. Scrolls only if a very large chord overflows the strip's height.
+    private func section<Content: View>(_ title: String, minWidth: CGFloat, @ViewBuilder _ content: () -> Content) -> some View {
+        let body = VStack(alignment: .leading, spacing: 8) {
+            Text(title)
+                .font(.system(size: 10.5, weight: .medium))
+                .foregroundStyle(Theme.textTertiary)
+                .lineLimit(1)
+            content()
+        }
         return ViewThatFits(in: .vertical) {
             body
             ScrollView(.vertical, showsIndicators: false) { body }
         }
+        .frame(minWidth: minWidth, maxWidth: .infinity, alignment: .topLeading)
     }
 
     // MARK: Sections
 
     private var dotKey: some View {
-        let columns = [GridItem(.flexible(), alignment: .leading), GridItem(.flexible(), alignment: .leading)]
-        return LazyVGrid(columns: columns, alignment: .leading, spacing: 7) {
+        VStack(alignment: .leading, spacing: 7) {
             if style == .fingers {
                 KeyRow(symbol: AnyView(Circle().fill(Theme.control).overlay(Circle().strokeBorder(settings.fretboardShade.palette.rootRing, lineWidth: 2)).frame(width: 14, height: 14)),
-                       text: "Ring = root (\(chord.root.pretty))")
+                       text: "Outlined dot: root (\(chord.root.pretty))")
             } else {
                 KeyRow(symbol: AnyView(SwatchDot(degree: 1, palette: settings.fretboardShade.palette)), text: "Root (\(chord.root.pretty))")
             }
             KeyRow(symbol: AnyView(SwatchDot(degree: 1, isOpen: true, palette: settings.fretboardShade.palette)), text: "Open string")
             KeyRow(symbol: AnyView(Image(systemName: "xmark").font(.system(size: 9, weight: .heavy)).foregroundStyle(Theme.muted)),
-                   text: "Don't play")
+                   text: "Don't play this string")
             if style == .fingers {
                 KeyRow(symbol: AnyView(Capsule().fill(settings.fretboardShade.palette.barre.opacity(0.6)).frame(width: 7, height: 16)),
-                       text: "Barre")
+                       text: "Barre: one finger flat")
             }
         }
     }
@@ -102,9 +130,6 @@ struct LegendPanel: View {
     private var fingerKey: some View {
         let fingers = [("1", "Index"), ("2", "Middle"), ("3", "Ring"), ("4", "Pinky")]
         return VStack(alignment: .leading, spacing: 7) {
-            Text("Fingers")
-                .font(.system(size: 10.5))
-                .foregroundStyle(Theme.textTertiary)
             ForEach(fingers, id: \.0) { number, name in
                 KeyRow(symbol: AnyView(FingerBadge(text: number, palette: settings.fretboardShade.palette)), text: name)
             }
@@ -132,10 +157,6 @@ struct LegendPanel: View {
     /// One row per chord tone: interval, name and note, dimmed when this voicing leaves it out.
     private var toneList: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(toneCaption)
-                .lineLimit(1)
-                .font(.system(size: 10.5))
-                .foregroundStyle(Theme.textTertiary)
             ForEach(Array(toneRows.enumerated()), id: \.offset) { _, row in
                 let interval = row.0
                 let note = row.1
@@ -167,13 +188,9 @@ struct LegendPanel: View {
     /// The shape as a tiny tab: each string's name above the fret to press (x = don't play, 0 = open).
     private func voicingSummary(_ voicing: Voicing) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text("Frets, low → high string")
-                Spacer()
-                Text(voicing.baseFret == 0 ? "Open" : "Fret \(voicing.baseFret)")
-            }
-            .font(.system(size: 10.5))
-            .foregroundStyle(Theme.textSecondary)
+            Text(voicing.baseFret == 0 ? "Open position" : "Starts at fret \(voicing.baseFret)")
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(Theme.textSecondary)
 
             HStack(spacing: 4) {
                 ForEach(Array(voicing.frets.enumerated()), id: \.offset) { string, fret in
@@ -206,7 +223,7 @@ private struct KeyRow: View {
                 .font(.system(size: 11.5, weight: .medium))
                 .foregroundStyle(Theme.textPrimary)
                 .lineLimit(1)
-                .minimumScaleFactor(0.8)
+                .fixedSize(horizontal: true, vertical: false)
         }
     }
 }

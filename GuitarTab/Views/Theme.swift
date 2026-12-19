@@ -55,7 +55,7 @@ struct FretboardPalette: Hashable {
     let nut: Color
     let string: Color
     let muted: Color
-    /// Finger 1 (index) to 4 (pinky): pine, mint, bark, amber.
+    /// Finger 1 (index) to 4 (pinky): pine green, gold, rust, lake blue.
     let fingers: [Color]
     let fingerText: [Color]
     let barre: Color
@@ -63,8 +63,8 @@ struct FretboardPalette: Hashable {
     let rootRing: Color
     let dotStroke: Color
 
-    /// Chord-step colors in the Forest family: root pine, 3rd amber, 5th mint, 7th bark,
-    /// 2nd/9th sage, 4th/11th rust, 6th/13th moss. (fill, text) per step 1...7.
+    /// Chord-step colors in the Forest family, each clearly different: root pine, 2nd/9th gold,
+    /// 3rd rust, 4th/11th sage, 5th lake blue, 6th/13th plum, 7th bark. (fill, text) per step 1...7.
     let steps: [(UInt32, UInt32)]
 
     func degreeColor(_ degree: Int) -> Color { Color(hex: steps[Self.slot(degree)].0) }
@@ -78,24 +78,24 @@ struct FretboardPalette: Hashable {
         fill: Color(hex: 0xF3E4C3), grain: Color(hex: 0xDCC59A), inlay: Color(hex: 0x2A2520),
         fret: Color(hex: 0x8F959E), nut: Color(hex: 0xFBF6EA), string: Color(hex: 0x6E675C),
         muted: Color(hex: 0x5E5348),
-        fingers: [Color(hex: 0x2D6A4F), Color(hex: 0x74C69D), Color(hex: 0x8B5E34), Color(hex: 0xDDA15E)],
-        fingerText: [.white, Color(hex: 0x111111), .white, Color(hex: 0x111111)],
+        fingers: [Color(hex: 0x2D6A4F), Color(hex: 0xE9C46A), Color(hex: 0xBC4B26), Color(hex: 0x577590)],
+        fingerText: [.white, Color(hex: 0x111111), .white, .white],
         barre: Color(hex: 0x2D6A4F), barreOpacity: 0.45,
         rootRing: Color(hex: 0x16181D), dotStroke: Color.black.opacity(0.35),
-        steps: [(0x2D6A4F, 0xFFFFFF), (0xA3B18A, 0x111111), (0xDDA15E, 0x111111), (0xBC6C25, 0xFFFFFF),
-                (0x74C69D, 0x111111), (0x52796F, 0xFFFFFF), (0x8B5E34, 0xFFFFFF)])
+        steps: [(0x2D6A4F, 0xFFFFFF), (0xE9C46A, 0x111111), (0xBC4B26, 0xFFFFFF), (0xA3B18A, 0x111111),
+                (0x577590, 0xFFFFFF), (0x6D597A, 0xFFFFFF), (0x8B5E34, 0xFFFFFF)])
 
     /// On dark wood the pine and bark are lightened so they don't sink into the board.
     static let espresso = FretboardPalette(
         fill: Color(hex: 0x33201A), grain: Color(hex: 0x1C110C), inlay: Color(hex: 0xEDE6D6),
         fret: Color(hex: 0xBFC3C9), nut: Color(hex: 0xF1EAD8), string: Color(hex: 0xDCD7CC),
         muted: Color(hex: 0xDCD7CC),
-        fingers: [Color(hex: 0x52B788), Color(hex: 0x74C69D), Color(hex: 0xC48A55), Color(hex: 0xDDA15E)],
+        fingers: [Color(hex: 0x52B788), Color(hex: 0xE9C46A), Color(hex: 0xE07A4F), Color(hex: 0x8FB3CF)],
         fingerText: [Color(hex: 0x111111), Color(hex: 0x111111), Color(hex: 0x111111), Color(hex: 0x111111)],
-        barre: Color(hex: 0x74C69D), barreOpacity: 0.5,
+        barre: Color(hex: 0x52B788), barreOpacity: 0.5,
         rootRing: Color(hex: 0xF1EAD8), dotStroke: Color.white.opacity(0.35),
-        steps: [(0x52B788, 0x111111), (0xA3B18A, 0x111111), (0xDDA15E, 0x111111), (0xD98B47, 0x111111),
-                (0x74C69D, 0x111111), (0x84A98C, 0x111111), (0xC48A55, 0x111111)])
+        steps: [(0x52B788, 0x111111), (0xE9C46A, 0x111111), (0xE07A4F, 0x111111), (0xB5C99A, 0x111111),
+                (0x8FB3CF, 0x111111), (0xB392AC, 0x111111), (0xC48A55, 0x111111)])
 }
 
 /// Frost Glass: cool neutral surfaces, one blue accent, and a color per chord step.
