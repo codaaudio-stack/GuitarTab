@@ -31,6 +31,12 @@ final class AnalysisWorker: @unchecked Sendable {
     private var snapshot = ListenSnapshot()
     private let running = SharedInt(0)
     private var thread: Thread?
+    // Diagnostic recording: raw samples of the chosen channel plus what the detectors read.
+    private var recording: [Float]?
+    private var recordTarget = 0
+    private var recordLog: [String] = []
+    private var recordInfo = ""
+    private var recordResult: Result<URL, Error>?
     /// Called on the analysis thread for every chord frame (for practice modes).
     var onChordFrame: (@Sendable (PolyphonicFrame, Double) -> Void)?
 
@@ -59,6 +65,35 @@ final class AnalysisWorker: @unchecked Sendable {
         lock.lock()
         if newConfig != config { config = newConfig; configVersion += 1 }
         lock.unlock()
+    }
+
+    /// Starts capturing `seconds` of the raw input for diagnosis. `info` goes in the summary file.
+    func startRecording(seconds: Double, sampleRate: Double, info: String) {
+        lock.lock()
+        recording = []
+        recording?.reserveCapacity(Int(seconds * sampleRate) + 4096)
+        recordTarget = Int(seconds * sampleRate)
+        recordLog = ["time_s,kind,detail"]
+        recordInfo = info
+        recordResult = nil
+        lock.unlock()
+    }
+
+    /// Progress 0…1 while recording, nil otherwise; and the finished file once saved.
+    func recordingStatus() -> (progress: Double?, result: Result<URL, Error>?) {
+        lock.lock(); defer { lock.unlock() }
+        let progress = recording.map { Double($0.count) / Double(max(recordTarget, 1)) }
+        let result = recordResult
+        if result != nil { recordResult = nil }
+        return (progress, result)
+    }
+
+    private func finishRecording(_ samples: [Float], log: [String], info: String, sampleRate: Double) {
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let result = Result { try DiagnosticRecording.save(samples: samples, sampleRate: sampleRate, log: log, info: info) }
+            guard let self else { return }
+            self.lock.lock(); self.recordResult = result; self.lock.unlock()
+        }
     }
 
     func read() -> ListenSnapshot {
@@ -96,15 +131,31 @@ final class AnalysisWorker: @unchecked Sendable {
                 if n == 0 { break }
                 let events = scratch.withUnsafeBufferPointer { analyzer.process(UnsafeBufferPointer(rebasing: $0[0..<n])) }
                 for event in events { handle(event, &stabilizer, current) }
+                lock.lock()
+                if recording != nil {
+                    recording!.append(contentsOf: scratch[0..<n])
+                    if recording!.count >= recordTarget {
+                        let samples = recording!, log = recordLog, info = recordInfo
+                        recording = nil
+                        lock.unlock()
+                        finishRecording(samples, log: log, info: info, sampleRate: current.sampleRate)
+                        continue
+                    }
+                }
+                lock.unlock()
             }
         }
     }
 
     private func handle(_ event: AnalysisEvent, _ stabilizer: inout NoteStabilizer, _ config: Config) {
         switch event {
-        case let .pitch(reading, _):
+        case let .pitch(reading, time):
             let note = stabilizer.update(reading)
             lock.lock()
+            if recording != nil {
+                let r = reading.map { String(format: "%.2f Hz clarity %.3f level %.5f", $0.frequency, $0.clarity, $0.level) } ?? "none"
+                recordLog.append(String(format: "%.4f,pitch,", time) + r + (note.map { " -> note \($0) \(String(format: "%+.1f", stabilizer.cents))c" } ?? ""))
+            }
             snapshot.note = note
             snapshot.cents = stabilizer.cents
             snapshot.frequency = stabilizer.frequency
@@ -115,6 +166,10 @@ final class AnalysisWorker: @unchecked Sendable {
                 ? ChordRecognizer.identify(frame, style: config.style, limit: 1, lowestNote: config.lowestNote).first?.chord.prettySymbol
                 : nil
             lock.lock()
+            if recording != nil {
+                let notes = frame.notes.map { "\($0.midi):\(String(format: "%.2f", $0.strength))" }.joined(separator: " ")
+                recordLog.append(String(format: "%.4f,chord,level %.5f ", time, frame.level) + notes + " " + (name ?? ""))
+            }
             snapshot.chord = frame
             snapshot.chordName = name
             lock.unlock()
@@ -145,6 +200,10 @@ final class AudioMonitor {
     private(set) var channelLevels: [Float] = []
     private(set) var heard = ListenSnapshot()
     private(set) var findingGuitar = false
+    /// 0…1 while a diagnostic recording runs.
+    private(set) var recordingProgress: Double?
+    /// Where the last diagnostic recording was saved, or why it failed.
+    private(set) var lastRecording: Result<URL, Error>?
 
     var channel: Int {
         guard let device = activeDevice else { return 0 }
@@ -205,6 +264,24 @@ final class AudioMonitor {
         findingGuitar = true
         findStarted = Date()
         findPeaks = Array(repeating: 0, count: activeDevice?.channelCount ?? 0)
+    }
+
+    /// Records 15 seconds of the raw input plus the detector readings to Downloads.
+    func recordDiagnostic() {
+        guard status == .running, let worker, let format, let device = activeDevice else { return }
+        let info = """
+        device: \(device.name) (\(device.uid))
+        kind: \(device.kind)
+        channel: \(channel) of \(format.channels) (\(device.channelNames.indices.contains(channel) ? device.channelNames[channel] : "unnamed"))
+        sample rate: \(format.sampleRate)
+        buffer frames: \(format.bufferFrames), device latency frames: \(format.deviceLatencyFrames)
+        gate dB: \(settings.noiseGateDB)
+        a4: \(settings.a4Reference)
+        tuning: \(settings.tuning.name) \(settings.tuning.openNotes)
+        """
+        lastRecording = nil
+        recordingProgress = 0
+        worker.startRecording(seconds: 15, sampleRate: format.sampleRate, info: info)
     }
 
     /// Re-reads tuning, gate and reference pitch.
@@ -317,7 +394,12 @@ final class AudioMonitor {
             // Fast attack, slow release, like a hardware meter.
             channelLevels[i] = db > channelLevels[i] ? db : max(db, channelLevels[i] - 1.2)
         }
-        if let worker { heard = worker.read() }
+        if let worker {
+            heard = worker.read()
+            let rec = worker.recordingStatus()
+            if let result = rec.result { lastRecording = result; recordingProgress = nil }
+            else if let p = rec.progress { recordingProgress = min(p, 1) }
+        }
 
         if findingGuitar, let started = findStarted {
             for i in peaks.indices where i < findPeaks.count { findPeaks[i] = max(findPeaks[i], peaks[i]) }

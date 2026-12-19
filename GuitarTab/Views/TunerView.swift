@@ -41,6 +41,7 @@ struct TunerView: View {
                 }
                 StringStrip()
                     .glassPanel(cornerRadius: 22)
+                DiagnosticBar()
             }
             Spacer(minLength: 0)
         }
@@ -339,5 +340,48 @@ private struct MessagePanel: View {
         .padding(36)
         .frame(maxWidth: .infinity)
         .glassPanel(cornerRadius: 22)
+    }
+}
+
+/// Records 15 seconds of the raw input and the detector readings to Downloads, for fixing
+/// recognition with a real guitar and interface.
+private struct DiagnosticBar: View {
+    @Environment(AudioMonitor.self) private var audio
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "waveform.badge.magnifyingglass")
+                .foregroundStyle(Theme.accent)
+            if let progress = audio.recordingProgress {
+                Text("Recording… pluck each open string, low to high, letting each ring for 2 seconds. Then strum an open E chord.")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.textPrimary)
+                Spacer()
+                ProgressView(value: progress).frame(width: 120)
+            } else {
+                switch audio.lastRecording {
+                case let .success(url):
+                    Text("Saved to Downloads: \(url.lastPathComponent)")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.textPrimary)
+                    Spacer()
+                    Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+                case let .failure(error):
+                    Text("Couldn't save the recording: \(error.localizedDescription)")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.red)
+                    Spacer()
+                case nil:
+                    Text("Notes not reading right? Record a 15-second test so the detector can be tuned to your guitar.")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.textSecondary)
+                    Spacer()
+                }
+                Button("Record test") { audio.recordDiagnostic() }
+                    .disabled(audio.status != .running)
+            }
+        }
+        .padding(.horizontal, 16).padding(.vertical, 10)
+        .glassPanel(cornerRadius: 16)
     }
 }
