@@ -209,36 +209,7 @@ struct FretboardView: View {
             let width = max(1.1, CGFloat(string.gauge) * scale)
             let rect = CGRect(x: x0, y: y - width / 2, width: x1 - x0, height: width)
 
-            // Shadow on the fretboard
-            context.fill(Path(rect.offsetBy(dx: 0, dy: width * 0.45 + 0.8)),
-                         with: .color(Color.black.opacity(0.22)))
-
-            // Metal body: dark edges, bright highlight just above center
-            let colors = string.isWound ? GuitarString.nickel : GuitarString.steel
-            context.fill(Path(rect), with: .linearGradient(
-                Gradient(stops: [
-                    .init(color: colors[0], location: 0),
-                    .init(color: colors[1], location: 0.35),
-                    .init(color: colors[2], location: 0.6),
-                    .init(color: colors[0], location: 1),
-                ]),
-                startPoint: CGPoint(x: 0, y: rect.minY), endPoint: CGPoint(x: 0, y: rect.maxY)))
-
-            // Windings: fine diagonal ridges along wound strings
-            if string.isWound {
-                context.drawLayer { wind in
-                    wind.clip(to: Path(rect))
-                    let pitch = max(1.6, width * 0.42)
-                    var ridges = Path()
-                    var x = rect.minX
-                    while x < rect.maxX {
-                        ridges.move(to: CGPoint(x: x, y: rect.maxY))
-                        ridges.addLine(to: CGPoint(x: x + width * 0.45, y: rect.minY))
-                        x += pitch
-                    }
-                    wind.stroke(ridges, with: .color(Color.black.opacity(0.32)), lineWidth: max(0.5, pitch * 0.32))
-                }
-            }
+            string.draw(in: &context, rect: rect, vertical: false)
         }
     }
 }
@@ -251,12 +222,12 @@ struct NoteDot: View {
 
     private var color: Color {
         if let finger = marker.finger, (1...4).contains(finger) { return palette.fingers[finger - 1] }
-        return Theme.degreeColor(marker.degree)
+        return palette.degreeColor(marker.degree)
     }
 
     private var textColor: Color {
         if let finger = marker.finger, (1...4).contains(finger) { return palette.fingerText[finger - 1] }
-        return Theme.dotText
+        return palette.degreeText(marker.degree)
     }
 
     var body: some View {
@@ -296,6 +267,48 @@ struct GuitarString {
         let fromTop = count - 1 - index
         let gauge = set[min(fromTop, set.count - 1)]
         return GuitarString(gauge: gauge, isWound: gauge >= 0.020)
+    }
+
+    /// Draws the string as metal: shadow, sheen, and winding ridges on wound strings.
+    /// `rect` is the string's body; `vertical` is true for chord diagrams.
+    func draw(in context: inout GraphicsContext, rect: CGRect, vertical: Bool) {
+        let width = vertical ? rect.width : rect.height
+        context.fill(Path(rect.offsetBy(dx: vertical ? width * 0.45 + 0.8 : 0, dy: vertical ? 0 : width * 0.45 + 0.8)),
+                     with: .color(Color.black.opacity(0.22)))
+
+        let colors = isWound ? GuitarString.nickel : GuitarString.steel
+        context.fill(Path(rect), with: .linearGradient(
+            Gradient(stops: [
+                .init(color: colors[0], location: 0),
+                .init(color: colors[1], location: 0.35),
+                .init(color: colors[2], location: 0.6),
+                .init(color: colors[0], location: 1),
+            ]),
+            startPoint: vertical ? CGPoint(x: rect.minX, y: 0) : CGPoint(x: 0, y: rect.minY),
+            endPoint: vertical ? CGPoint(x: rect.maxX, y: 0) : CGPoint(x: 0, y: rect.maxY)))
+
+        guard isWound else { return }
+        context.drawLayer { wind in
+            wind.clip(to: Path(rect))
+            let pitch = max(1.6, width * 0.42)
+            var ridges = Path()
+            if vertical {
+                var y = rect.minY
+                while y < rect.maxY {
+                    ridges.move(to: CGPoint(x: rect.minX, y: y))
+                    ridges.addLine(to: CGPoint(x: rect.maxX, y: y + width * 0.45))
+                    y += pitch
+                }
+            } else {
+                var x = rect.minX
+                while x < rect.maxX {
+                    ridges.move(to: CGPoint(x: x, y: rect.maxY))
+                    ridges.addLine(to: CGPoint(x: x + width * 0.45, y: rect.minY))
+                    x += pitch
+                }
+            }
+            wind.stroke(ridges, with: .color(Color.black.opacity(0.32)), lineWidth: max(0.5, pitch * 0.32))
+        }
     }
 
     /// Edge, highlight, midtone.

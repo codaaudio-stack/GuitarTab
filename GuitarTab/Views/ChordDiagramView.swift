@@ -9,6 +9,7 @@ struct ChordDiagramView: View {
     var labelStyle: NoteLabelStyle = .fingers
     var leftHanded = false
     var visibleFrets = 5
+    var palette: FretboardPalette = .maple
 
     /// First fret row shown. Open shapes start at the nut.
     private var startFret: Int {
@@ -48,11 +49,10 @@ struct ChordDiagramView: View {
                     }
                     // Strings
                     for s in 0..<strings {
-                        var line = Path()
-                        let x = column(s)
-                        line.move(to: CGPoint(x: x, y: topSpace))
-                        line.addLine(to: CGPoint(x: x, y: topSpace + gridHeight))
-                        context.stroke(line, with: .color(Theme.string), lineWidth: 0.8 + CGFloat(strings - 1 - s) * 0.22)
+                        let string = GuitarString.at(index: s, of: strings)
+                        let width = max(1.1, CGFloat(string.gauge) * min(colSpacing / 30, 1.2) * 90)
+                        let rect = CGRect(x: column(s) - width / 2, y: topSpace, width: width, height: gridHeight)
+                        string.draw(in: &context, rect: rect, vertical: true)
                     }
                 }
 
@@ -66,7 +66,7 @@ struct ChordDiagramView: View {
                 ForEach(voicing.barres) { barre in
                     let x1 = column(barre.fromString), x2 = column(barre.toString)
                     Capsule()
-                        .fill((labelStyle == .fingers ? FretboardPalette.maple.fingers[max(0, min(3, barre.finger - 1))] : Theme.accent).opacity(0.35))
+                        .fill((labelStyle == .fingers ? palette.fingers[max(0, min(3, barre.finger - 1))] : Theme.accent).opacity(0.35))
                         .frame(width: abs(x2 - x1) + dot * 0.7, height: dot * 0.7)
                         .position(x: (x1 + x2) / 2, y: rowCenter(barre.fret))
                 }
@@ -77,7 +77,7 @@ struct ChordDiagramView: View {
                     Group {
                         if let fret = voicing.frets[s] {
                             if fret == 0 {
-                                Circle().strokeBorder(Theme.degreeColor(chord.interval(of: tuning.pitchClass(string: s, fret: 0))?.degree ?? 1), lineWidth: 1.8)
+                                Circle().strokeBorder(palette.degreeColor(chord.interval(of: tuning.pitchClass(string: s, fret: 0))?.degree ?? 1), lineWidth: 1.8)
                                     .frame(width: dot * 0.55, height: dot * 0.55)
                             }
                         } else {
@@ -89,7 +89,7 @@ struct ChordDiagramView: View {
                     .position(x: x, y: topSpace - 13)
 
                     if let fret = voicing.frets[s], fret > 0 {
-                        NoteDot(marker: marker(string: s, fret: fret), diameter: dot)
+                        NoteDot(marker: marker(string: s, fret: fret), diameter: dot, palette: palette)
                             .position(x: x, y: rowCenter(fret))
                     }
 

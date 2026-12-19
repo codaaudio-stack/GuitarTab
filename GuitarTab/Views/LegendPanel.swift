@@ -71,9 +71,9 @@ struct LegendPanel: View {
                 KeyRow(symbol: AnyView(Circle().fill(Theme.control).overlay(Circle().strokeBorder(settings.fretboardShade.palette.rootRing, lineWidth: 2)).frame(width: 14, height: 14)),
                        text: "Ring = root (\(chord.root.pretty))")
             } else {
-                KeyRow(symbol: AnyView(SwatchDot(degree: 1)), text: "Root (\(chord.root.pretty))")
+                KeyRow(symbol: AnyView(SwatchDot(degree: 1, palette: settings.fretboardShade.palette)), text: "Root (\(chord.root.pretty))")
             }
-            KeyRow(symbol: AnyView(SwatchDot(degree: 1, isOpen: true)), text: "Open string")
+            KeyRow(symbol: AnyView(SwatchDot(degree: 1, isOpen: true, palette: settings.fretboardShade.palette)), text: "Open string")
             KeyRow(symbol: AnyView(Image(systemName: "xmark").font(.system(size: 9, weight: .heavy)).foregroundStyle(Theme.muted)),
                    text: "Don't play")
             if style == .fingers {
@@ -128,7 +128,8 @@ struct LegendPanel: View {
                 let present = sounding.isEmpty || sounding.contains(note.pitchClass)
                 HStack(spacing: 8) {
                     NumberBadge(text: style == .notes ? note.pretty : interval.description,
-                                degree: interval.degree, neutral: style == .fingers)
+                                degree: interval.degree, neutral: style == .fingers,
+                                palette: settings.fretboardShade.palette)
                     Text(chord.bass == note && chord.rootPosition.interval(of: note.pitchClass) == nil
                          ? "Bass · " + interval.fullName : interval.fullName)
                         .font(.system(size: 11.5, weight: .medium))
@@ -199,8 +200,9 @@ private struct KeyRow: View {
 private struct SwatchDot: View {
     let degree: Int
     var isOpen = false
+    var palette: FretboardPalette = .maple
     var body: some View {
-        NoteDot(marker: FretMarker(string: 0, fret: 0, label: "", degree: degree, isOpen: isOpen), diameter: 14)
+        NoteDot(marker: FretMarker(string: 0, fret: 0, label: "", degree: degree, isOpen: isOpen), diameter: 14, palette: palette)
     }
 }
 
@@ -208,13 +210,14 @@ private struct NumberBadge: View {
     let text: String
     var degree = 1
     var neutral = false
+    var palette: FretboardPalette = .maple
     var body: some View {
         Text(text)
             .font(.system(size: 10.5, weight: .bold))
-            .foregroundStyle(neutral ? Theme.textPrimary : Theme.dotText)
+            .foregroundStyle(neutral ? Theme.textPrimary : palette.degreeText(degree))
             .frame(minWidth: 20, minHeight: 20)
             .padding(.horizontal, text.count > 2 ? 3 : 0)
-            .background(Capsule().fill(neutral ? Theme.control : Theme.degreeColor(degree)))
+            .background(Capsule().fill(neutral ? Theme.control : palette.degreeColor(degree)))
             .overlay(Capsule().strokeBorder(neutral ? Theme.panelStroke : .clear))
     }
 }

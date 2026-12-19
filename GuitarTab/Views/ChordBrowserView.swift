@@ -288,7 +288,8 @@ struct DiagramCarousel: View {
                     ForEach(voicings.indices, id: \.self) { index in
                         let isSelected = index == selected
                         ChordDiagramView(voicing: voicings[index], chord: chord, tuning: settings.tuning,
-                                         labelStyle: settings.labelStyle, leftHanded: settings.leftHanded)
+                                         labelStyle: settings.labelStyle, leftHanded: settings.leftHanded,
+                                         palette: settings.fretboardShade.palette)
                             .frame(width: 190, height: 240)
                             .padding(10)
                             .background(
