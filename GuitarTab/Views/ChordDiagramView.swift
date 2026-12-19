@@ -66,7 +66,7 @@ struct ChordDiagramView: View {
                 ForEach(voicing.barres) { barre in
                     let x1 = column(barre.fromString), x2 = column(barre.toString)
                     Capsule()
-                        .fill((labelStyle == .fingers ? palette.fingers[max(0, min(3, barre.finger - 1))] : Theme.accent).opacity(0.35))
+                        .fill((labelStyle == .fingers ? palette.fingers[max(0, min(3, barre.finger - 1))] : palette.barre).opacity(0.35))
                         .frame(width: abs(x2 - x1) + dot * 0.7, height: dot * 0.7)
                         .position(x: (x1 + x2) / 2, y: rowCenter(barre.fret))
                 }
