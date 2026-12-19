@@ -9,7 +9,8 @@ struct LegendPanel: View {
     let tuning: Tuning
     let style: NoteLabelStyle
 
-    static let width: CGFloat = 260
+    /// The key never grows past this height; more content adds a column instead.
+    static let maxHeight: CGFloat = 214
 
     @AppStorage("legendExpanded") private var expanded = true
     @Environment(AppSettings.self) private var settings
@@ -41,35 +42,40 @@ struct LegendPanel: View {
             .buttonStyle(.plain)
 
             if expanded {
-                // Fits its column: shown whole when there's room, scrolls when there isn't.
-                ViewThatFits(in: .vertical) {
-                    details
-                    ScrollView(.vertical) { details.padding(.trailing, 8) }
+                HStack(alignment: .top, spacing: 14) {
+                    column { toneList }
+                        .frame(width: 190)
+                    Divider().overlay(Theme.panelStroke)
+                    column {
+                        dotKey
+                        if let voicing { voicingSummary(voicing) }
+                    }
+                    .frame(width: 200)
+                    if style == .fingers {
+                        Divider().overlay(Theme.panelStroke)
+                        column { fingerKey }
+                            .frame(width: 96)
+                            .transition(.opacity.combined(with: .move(edge: .trailing)))
+                    }
                 }
-                .transition(.opacity.combined(with: .move(edge: .top)))
+                .frame(maxHeight: Self.maxHeight - 44, alignment: .top)
+                .transition(.opacity)
             }
         }
         .padding(12)
-        .frame(width: Self.width)
+        .fixedSize(horizontal: true, vertical: false)
         .glassPanel(cornerRadius: 14)
         .animation(.easeInOut(duration: 0.2), value: style)
         .animation(.easeInOut(duration: 0.2), value: chord.id)
     }
 
-    private var details: some View {
-                VStack(alignment: .leading, spacing: 10) {
-                    dotKey
-                    Divider().overlay(Theme.panelStroke)
-                    toneList
-                    if style == .fingers {
-                        Divider().overlay(Theme.panelStroke)
-                        fingerKey
-                    }
-                    if let voicing {
-                        Divider().overlay(Theme.panelStroke)
-                        voicingSummary(voicing)
-                    }
-                }
+    /// One column of the key. Scrolls only if a very large chord overflows it.
+    private func column<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        let body = VStack(alignment: .leading, spacing: 10) { content() }
+        return ViewThatFits(in: .vertical) {
+            body
+            ScrollView(.vertical, showsIndicators: false) { body }
+        }
     }
 
     // MARK: Sections
@@ -95,15 +101,12 @@ struct LegendPanel: View {
 
     private var fingerKey: some View {
         let fingers = [("1", "Index"), ("2", "Middle"), ("3", "Ring"), ("4", "Pinky")]
-        let columns = [GridItem(.flexible(), alignment: .leading), GridItem(.flexible(), alignment: .leading)]
         return VStack(alignment: .leading, spacing: 7) {
-            Text("Dot colors and numbers show the finger")
+            Text("Fingers")
                 .font(.system(size: 10.5))
                 .foregroundStyle(Theme.textTertiary)
-            LazyVGrid(columns: columns, alignment: .leading, spacing: 7) {
-                ForEach(fingers, id: \.0) { number, name in
-                    KeyRow(symbol: AnyView(FingerBadge(text: number, palette: settings.fretboardShade.palette)), text: name)
-                }
+            ForEach(fingers, id: \.0) { number, name in
+                KeyRow(symbol: AnyView(FingerBadge(text: number, palette: settings.fretboardShade.palette)), text: name)
             }
         }
     }
@@ -130,6 +133,7 @@ struct LegendPanel: View {
     private var toneList: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(toneCaption)
+                .lineLimit(1)
                 .font(.system(size: 10.5))
                 .foregroundStyle(Theme.textTertiary)
             ForEach(Array(toneRows.enumerated()), id: \.offset) { _, row in
@@ -164,7 +168,7 @@ struct LegendPanel: View {
     private func voicingSummary(_ voicing: Voicing) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text("Frets to press, low to high string")
+                Text("Frets, low → high string")
                 Spacer()
                 Text(voicing.baseFret == 0 ? "Open" : "Fret \(voicing.baseFret)")
             }

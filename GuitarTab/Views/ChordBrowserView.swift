@@ -30,10 +30,10 @@ struct ChordBrowserView: View {
 
     var body: some View {
         VStack(spacing: 18) {
-            // The key sits in its own column beside the chord, sized to the chord column,
-            // so switching Fingers / Intervals / Notes never moves or resizes the fretboard.
+            // Fixed-height header: the key grows sideways (extra columns), never taller,
+            // so the fretboard below keeps its size and position.
             HStack(alignment: .top, spacing: 16) {
-                VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: 18) {
                     ChordHeader(chord: chord)
                     HStack(spacing: 12) {
                         Picker("View", selection: $displayMode) {
@@ -41,31 +41,29 @@ struct ChordBrowserView: View {
                         }
                         .pickerStyle(.segmented)
                         .labelsHidden()
-                        .frame(width: 200)
+                        .frame(width: 180)
                         Picker("Labels", selection: Bindable(settings).labelStyle) {
                             ForEach(NoteLabelStyle.allCases) { Text($0.title).tag($0) }
                         }
                         .pickerStyle(.segmented)
                         .labelsHidden()
-                        .frame(width: 240)
+                        .frame(width: 220)
                         Spacer(minLength: 0)
                     }
-
-                    display
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 260)
-                        .padding(18)
-                        .glassPanel(cornerRadius: 22)
-
-                    VoicingStrip(voicings: voicings, selected: $selected)
                 }
-                Color.clear.frame(width: LegendPanel.width)
-            }
-            .overlay(alignment: .topTrailing) {
+                Spacer(minLength: 0)
                 LegendPanel(chord: chord, voicing: voicing, tuning: settings.tuning, style: settings.labelStyle)
-                    .frame(maxHeight: .infinity, alignment: .top)
             }
+            .frame(height: LegendPanel.maxHeight, alignment: .top)
             .padding(.top, 8)
+
+            display
+                .frame(maxWidth: .infinity)
+                .frame(height: 270)
+                .padding(18)
+                .glassPanel(cornerRadius: 22)
+
+            VoicingStrip(voicings: voicings, selected: $selected)
 
             VStack(spacing: 12) {
                 RootPicker(root: $root, style: settings.accidentalStyle, namespace: rootHighlight)
@@ -138,22 +136,24 @@ struct ChordHeader: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline, spacing: 14) {
-                Text(chord.prettySymbol)
-                    .font(.system(size: 54, weight: .semibold))
-                    .tracking(-1)
-                    .foregroundStyle(Theme.textPrimary)
-                    .contentTransition(.numericText())
-                    .animation(.spring(response: 0.35, dampingFraction: 0.8), value: chord.symbol)
+            Text(chord.prettySymbol)
+                .font(.system(size: 54, weight: .semibold))
+                .tracking(-1)
+                .foregroundStyle(Theme.textPrimary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .contentTransition(.numericText())
+                .animation(.spring(response: 0.35, dampingFraction: 0.8), value: chord.symbol)
+            HStack(spacing: 10) {
                 Text(chord.displayName + (chord.inversionName.map { " · " + $0 } ?? ""))
                     .font(.system(size: 15, weight: .medium))
                     .foregroundStyle(Theme.textSecondary)
+                    .lineLimit(1)
                 TierBadge(tier: chord.type.tier)
             }
             HStack(spacing: 8) {
                 InfoPill(title: "Symbols", value: chord.type.symbols.map { $0.isEmpty ? "maj" : $0 }.joined(separator: "  "))
                 InfoPill(title: "Steps", value: chord.type.formula)
-                InfoPill(title: "Notes", value: chord.notes.map(\.pretty).joined(separator: "  "))
             }
             .lineLimit(1)
         }
