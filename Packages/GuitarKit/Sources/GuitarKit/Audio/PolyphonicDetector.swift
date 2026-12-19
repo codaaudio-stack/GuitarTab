@@ -57,8 +57,6 @@ public final class PolyphonicDetector {
     public var harmonicNoteStrength: Float = 0.6
     /// Inharmonicity coefficient of steel strings: partial h sits at h·f0·√(1 + B·h²).
     public var inharmonicity = 0.00008
-    /// Debug trace of each iteration: (MIDI, salience, accepted).
-    public var trace: [(Double, Float, Float)]? = nil
 
     private let fftSize: Int
     private let fft: FFT
@@ -165,7 +163,6 @@ public final class PolyphonicDetector {
             if strength < minimumRelativeSalience * strongest { break }
             let refined = refine(frequency: candidates[index])
             let pitch = 69 + 12 * log2(refined / 440)
-            trace?.append((pitch, value, strength))
             cancel(frequency: refined)
 
             // Real strings sit near the guitar's own tuning grid (which may be off A440 as a
