@@ -18,6 +18,10 @@ struct SettingsView: View {
                     Stepper("Frets shown: \(settings.fretCount)", value: $settings.fretCount, in: 12...24)
                 }
                 Section("Display") {
+                    Picker("Appearance", selection: $settings.appearance) {
+                        ForEach(AppearanceMode.allCases) { Text($0.title).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
                     Picker("Note names", selection: $settings.accidentalStyle) {
                         Text("Sharps (C♯)").tag(AccidentalStyle.sharps)
                         Text("Flats (D♭)").tag(AccidentalStyle.flats)
@@ -41,6 +45,6 @@ struct SettingsView: View {
             .formStyle(.grouped)
             .tabItem { Label("Audio", systemImage: "waveform") }
         }
-        .frame(width: 480, height: 320)
+        .frame(width: 500, height: 380)
     }
 }

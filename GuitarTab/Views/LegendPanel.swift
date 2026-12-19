@@ -25,7 +25,7 @@ struct LegendPanel: View {
                 HStack(spacing: 6) {
                     Image(systemName: "info.circle")
                     Text("KEY · \(style.title.uppercased())")
-                        .font(.system(size: 10, weight: .bold, design: .rounded))
+                        .font(.system(size: 10, weight: .bold))
                         .tracking(0.8)
                         .contentTransition(.opacity)
                     Spacer()
@@ -41,9 +41,10 @@ struct LegendPanel: View {
                 VStack(alignment: .leading, spacing: 10) {
                     dotKey
                     Divider().overlay(Theme.panelStroke)
-                    switch style {
-                    case .fingers: fingerKey
-                    case .intervals, .notes: toneList
+                    toneList
+                    if style == .fingers {
+                        Divider().overlay(Theme.panelStroke)
+                        fingerKey
                     }
                     if let voicing {
                         Divider().overlay(Theme.panelStroke)
@@ -65,13 +66,12 @@ struct LegendPanel: View {
     private var dotKey: some View {
         let columns = [GridItem(.flexible(), alignment: .leading), GridItem(.flexible(), alignment: .leading)]
         return LazyVGrid(columns: columns, alignment: .leading, spacing: 7) {
-            KeyRow(symbol: AnyView(SwatchDot(role: .root)), text: "Root (\(chord.root.pretty))")
-            KeyRow(symbol: AnyView(SwatchDot(role: .chordTone)), text: "Chord tone")
-            KeyRow(symbol: AnyView(SwatchDot(role: .open)), text: "Open string")
-            KeyRow(symbol: AnyView(Image(systemName: "xmark").font(.system(size: 9, weight: .heavy)).foregroundStyle(Theme.coral)),
+            KeyRow(symbol: AnyView(SwatchDot(degree: 1)), text: "Root (\(chord.root.pretty))")
+            KeyRow(symbol: AnyView(SwatchDot(degree: 1, isOpen: true)), text: "Open string")
+            KeyRow(symbol: AnyView(Image(systemName: "xmark").font(.system(size: 9, weight: .heavy)).foregroundStyle(Theme.muted)),
                    text: "Don't play")
             if style == .fingers {
-                KeyRow(symbol: AnyView(Capsule().fill(Theme.accentGradient.opacity(0.6)).frame(width: 7, height: 16)),
+                KeyRow(symbol: AnyView(Capsule().fill(Theme.accent.opacity(0.3)).frame(width: 7, height: 16)),
                        text: "Barre")
             }
         }
@@ -82,34 +82,42 @@ struct LegendPanel: View {
         let columns = [GridItem(.flexible(), alignment: .leading), GridItem(.flexible(), alignment: .leading)]
         return VStack(alignment: .leading, spacing: 7) {
             Text("Numbers are fretting fingers")
-                .font(.system(size: 10.5, design: .rounded))
+                .font(.system(size: 10.5))
                 .foregroundStyle(Theme.textTertiary)
             LazyVGrid(columns: columns, alignment: .leading, spacing: 7) {
                 ForEach(fingers, id: \.0) { number, name in
-                    KeyRow(symbol: AnyView(NumberBadge(text: number)), text: name)
+                    KeyRow(symbol: AnyView(FingerBadge(text: number)), text: name)
                 }
             }
+        }
+    }
+
+    private var toneCaption: String {
+        switch style {
+        case .fingers: return "Colors show each step of the chord"
+        case .intervals: return "Numbers are steps from the root"
+        case .notes: return "Letters are the note names"
         }
     }
 
     /// One row per chord tone: interval, name and note, dimmed when this voicing leaves it out.
     private var toneList: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(style == .intervals ? "Numbers are steps from the root" : "Letters are the note names")
-                .font(.system(size: 10.5, design: .rounded))
+            Text(toneCaption)
+                .font(.system(size: 10.5))
                 .foregroundStyle(Theme.textTertiary)
             ForEach(Array(chord.type.intervals.enumerated()), id: \.offset) { index, interval in
                 let note = chord.notes[index]
                 let present = sounding.isEmpty || sounding.contains(note.pitchClass)
                 HStack(spacing: 8) {
-                    NumberBadge(text: style == .intervals ? interval.description : note.pretty,
-                                isRoot: interval.degree == 1)
+                    NumberBadge(text: style == .notes ? note.pretty : interval.description,
+                                degree: interval.degree)
                     Text(interval.fullName)
-                        .font(.system(size: 11.5, weight: .medium, design: .rounded))
+                        .font(.system(size: 11.5, weight: .medium))
                         .foregroundStyle(Theme.textPrimary)
                     Spacer(minLength: 4)
-                    Text(style == .intervals ? note.pretty : interval.description)
-                        .font(.system(size: 11, weight: .semibold, design: .rounded))
+                    Text(style == .notes ? interval.description : note.pretty)
+                        .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(Theme.textSecondary)
                 }
                 .opacity(present ? 1 : 0.38)
@@ -117,7 +125,7 @@ struct LegendPanel: View {
             }
             if chord.notes.contains(where: { !sounding.isEmpty && !sounding.contains($0.pitchClass) }) {
                 Text("Faded steps are left out of this voicing")
-                    .font(.system(size: 10, design: .rounded))
+                    .font(.system(size: 10))
                     .foregroundStyle(Theme.textTertiary)
             }
         }
@@ -131,7 +139,7 @@ struct LegendPanel: View {
             Text("\(voicing.soundingStrings.count) strings")
             Text(voicing.baseFret == 0 ? "Open" : "Fret \(voicing.baseFret)")
         }
-        .font(.system(size: 10.5, weight: .medium, design: .rounded))
+        .font(.system(size: 10.5, weight: .medium))
         .foregroundStyle(Theme.textSecondary)
         .lineLimit(1)
     }
@@ -144,7 +152,7 @@ private struct KeyRow: View {
         HStack(spacing: 7) {
             symbol.frame(width: 18, height: 18)
             Text(text)
-                .font(.system(size: 11.5, weight: .medium, design: .rounded))
+                .font(.system(size: 11.5, weight: .medium))
                 .foregroundStyle(Theme.textPrimary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
@@ -153,21 +161,33 @@ private struct KeyRow: View {
 }
 
 private struct SwatchDot: View {
-    let role: FretMarker.Role
+    let degree: Int
+    var isOpen = false
     var body: some View {
-        NoteDot(marker: FretMarker(string: 0, fret: 0, label: "", role: role), diameter: 14)
+        NoteDot(marker: FretMarker(string: 0, fret: 0, label: "", degree: degree, isOpen: isOpen), diameter: 14)
     }
 }
 
 private struct NumberBadge: View {
     let text: String
-    var isRoot = false
+    var degree = 1
     var body: some View {
         Text(text)
-            .font(.system(size: 10.5, weight: .bold, design: .rounded))
-            .foregroundStyle(Color.black.opacity(0.8))
-            .frame(minWidth: 18, minHeight: 18)
+            .font(.system(size: 10.5, weight: .bold))
+            .foregroundStyle(Theme.dotText)
+            .frame(minWidth: 20, minHeight: 20)
             .padding(.horizontal, text.count > 2 ? 3 : 0)
-            .background(Capsule().fill(isRoot ? Theme.coral : Theme.amber))
+            .background(Capsule().fill(Theme.degreeColor(degree)))
+    }
+}
+
+private struct FingerBadge: View {
+    let text: String
+    var body: some View {
+        Text(text)
+            .font(.system(size: 10.5, weight: .bold))
+            .foregroundStyle(Theme.textPrimary)
+            .frame(width: 20, height: 20)
+            .background(Circle().strokeBorder(Theme.panelStroke, lineWidth: 1.5))
     }
 }

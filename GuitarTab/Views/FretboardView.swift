@@ -3,14 +3,17 @@ import GuitarKit
 
 /// A note dot drawn on the fretboard or a chord diagram.
 struct FretMarker: Identifiable, Hashable {
-    enum Role: Hashable { case root, chordTone, open }
     enum Status: Hashable { case idle, glowing, dimmed }
 
     let string: Int
     let fret: Int
     let label: String
-    var role: Role = .chordTone
+    /// Chord or scale degree (1 = root, 3 = third ...). Sets the dot's color.
+    var degree: Int = 1
+    var isOpen = false
     var state: Status = .idle
+
+    var isRoot: Bool { degree == 1 }
 
     var id: String { "\(string)-\(fret)" }
 }
@@ -80,13 +83,13 @@ struct FretboardView: View {
                 // String names and muted strings
                 ForEach(0..<tuning.stringCount, id: \.self) { s in
                     Text(tuning.stringNames[s])
-                        .font(.system(size: 11, weight: .semibold, design: .rounded))
-                        .foregroundStyle(Theme.textTertiary)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(Theme.textSecondary)
                         .position(x: layout.mirror(12), y: layout.stringY(s))
                     if mutedStrings.contains(s) {
                         Image(systemName: "xmark")
                             .font(.system(size: 12, weight: .heavy))
-                            .foregroundStyle(Theme.coral.opacity(0.9))
+                            .foregroundStyle(Theme.muted)
                             .position(x: layout.noteX(0), y: layout.stringY(s))
                             .transition(.scale.combined(with: .opacity))
                     }
@@ -95,8 +98,8 @@ struct FretboardView: View {
                 // Fret numbers
                 ForEach(1...fretCount, id: \.self) { f in
                     Text("\(f)")
-                        .font(.system(size: 10, weight: .medium, design: .rounded).monospacedDigit())
-                        .foregroundStyle(highlightRange?.contains(f) == true ? Theme.textPrimary : Theme.textTertiary)
+                        .font(.system(size: 10, weight: .medium).monospacedDigit())
+                        .foregroundStyle(highlightRange?.contains(f) == true ? Theme.textPrimary : Theme.textSecondary)
                         .position(x: layout.noteX(f), y: layout.board.maxY + 16)
                 }
 
@@ -105,8 +108,7 @@ struct FretboardView: View {
                     let top = layout.stringY(barre.toString)
                     let bottom = layout.stringY(barre.fromString)
                     Capsule()
-                        .fill(Theme.accentGradient.opacity(0.55))
-                        .overlay(Capsule().strokeBorder(Theme.amber.opacity(0.8), lineWidth: 1))
+                        .fill(Theme.accent.opacity(0.22))
                         .frame(width: dot * 0.62, height: bottom - top + dot * 0.62)
                         .position(x: layout.noteX(barre.fret), y: (top + bottom) / 2)
                         .transition(.opacity)
@@ -131,9 +133,8 @@ struct FretboardView: View {
         let boardRect = CGRect(x: min(layout.wireX(0), layout.wireX(fretCount)), y: board.minY,
                                width: abs(layout.wireX(fretCount) - layout.wireX(0)), height: board.height)
         let boardPath = Path(roundedRect: boardRect, cornerRadius: 6)
-        context.fill(boardPath, with: .linearGradient(
-            Gradient(colors: [Theme.boardTop, Theme.boardBottom]),
-            startPoint: CGPoint(x: 0, y: board.minY), endPoint: CGPoint(x: 0, y: board.maxY)))
+        context.fill(boardPath, with: .color(Theme.boardFill))
+        context.stroke(boardPath, with: .color(Theme.panelStroke), lineWidth: 1)
 
         // Selected range tint
         if let range = highlightRange, range.upperBound >= 1 {
@@ -163,7 +164,7 @@ struct FretboardView: View {
             var wire = Path()
             wire.move(to: CGPoint(x: x, y: board.minY))
             wire.addLine(to: CGPoint(x: x, y: board.maxY))
-            context.stroke(wire, with: .color(Theme.fretWire.opacity(0.55)), lineWidth: 2)
+            context.stroke(wire, with: .color(Theme.fretWire), lineWidth: 2)
         }
 
         // Nut
@@ -178,37 +179,38 @@ struct FretboardView: View {
             var line = Path()
             line.move(to: CGPoint(x: min(nutX, layout.wireX(fretCount)), y: y))
             line.addLine(to: CGPoint(x: max(nutX, layout.wireX(fretCount)), y: y))
-            context.stroke(line, with: .color(Theme.string.opacity(0.75)), lineWidth: thickness)
+            context.stroke(line, with: .color(Theme.string.opacity(0.85)), lineWidth: thickness)
         }
     }
 }
 
-/// One glowing note circle.
+/// One glowing note circle, colored by its chord step.
 struct NoteDot: View {
     let marker: FretMarker
     let diameter: CGFloat
 
+    private var color: Color { Theme.degreeColor(marker.degree) }
+
     var body: some View {
         ZStack {
-            switch marker.role {
-            case .open:
-                Circle().strokeBorder(Theme.amber, lineWidth: 2)
-                    .background(Circle().fill(Color.black.opacity(0.35)))
-            case .root:
-                Circle().fill(LinearGradient(colors: [Theme.coral, Color(red: 0.9, green: 0.25, blue: 0.3)], startPoint: .top, endPoint: .bottom))
-            case .chordTone:
-                Circle().fill(LinearGradient(colors: [Theme.amber, Color(red: 1.0, green: 0.56, blue: 0.18)], startPoint: .top, endPoint: .bottom))
+            if marker.isOpen {
+                Circle().strokeBorder(color, lineWidth: 2)
+                    .background(Circle().fill(Theme.boardFill))
+            } else {
+                Circle().fill(color)
+                if marker.isRoot {
+                    Circle().strokeBorder(Theme.nut, lineWidth: 2)
+                }
             }
             Text(marker.label)
-                .font(.system(size: diameter * 0.42, weight: .bold, design: .rounded))
-                .foregroundStyle(marker.role == .open ? Theme.amber : Color.black.opacity(0.78))
+                .font(.system(size: diameter * 0.42, weight: .bold))
+                .foregroundStyle(marker.isOpen ? color : Theme.dotText)
                 .minimumScaleFactor(0.5)
                 .lineLimit(1)
                 .padding(2)
         }
         .frame(width: diameter, height: diameter)
-        .shadow(color: (marker.role == .root ? Theme.coral : Theme.amber).opacity(marker.state == .glowing ? 0.95 : 0.35),
-                radius: marker.state == .glowing ? 14 : 5)
+        .shadow(color: color.opacity(marker.state == .glowing ? 0.9 : 0), radius: marker.state == .glowing ? 14 : 0)
         .scaleEffect(marker.state == .glowing ? 1.18 : 1)
         .opacity(marker.state == .dimmed ? 0.35 : 1)
         .animation(.spring(response: 0.3, dampingFraction: 0.6), value: marker.state)

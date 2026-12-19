@@ -131,12 +131,13 @@ struct ChordHeader: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline, spacing: 14) {
                 Text(chord.prettySymbol)
-                    .font(.system(size: 50, weight: .bold, design: .rounded))
-                    .foregroundStyle(Theme.accentGradient)
+                    .font(.system(size: 54, weight: .semibold))
+                    .tracking(-1)
+                    .foregroundStyle(Theme.textPrimary)
                     .contentTransition(.numericText())
                     .animation(.spring(response: 0.35, dampingFraction: 0.8), value: chord.symbol)
                 Text(chord.displayName)
-                    .font(.system(size: 15, weight: .medium, design: .rounded))
+                    .font(.system(size: 15, weight: .medium))
                     .foregroundStyle(Theme.textSecondary)
                 TierBadge(tier: chord.type.tier)
             }
@@ -156,16 +157,16 @@ struct InfoPill: View {
     var body: some View {
         HStack(spacing: 6) {
             Text(title.uppercased())
-                .font(.system(size: 9.5, weight: .bold, design: .rounded))
+                .font(.system(size: 9.5, weight: .bold))
                 .tracking(0.8)
                 .foregroundStyle(Theme.textTertiary)
             Text(value)
-                .font(.system(size: 12.5, weight: .semibold, design: .rounded))
+                .font(.system(size: 12.5, weight: .semibold))
                 .foregroundStyle(Theme.textPrimary)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
-        .background(Capsule().fill(Color.white.opacity(0.05)))
+        .background(Capsule().fill(Theme.control))
         .overlay(Capsule().strokeBorder(Theme.panelStroke))
     }
 }
@@ -174,7 +175,7 @@ struct TierBadge: View {
     let tier: ChordTier
     var body: some View {
         Text(tier.label)
-            .font(.system(size: 11, weight: .bold, design: .rounded))
+            .font(.system(size: 11, weight: .bold))
             .foregroundStyle(Theme.tierColor(tier.rawValue))
             .padding(.horizontal, 10)
             .padding(.vertical, 5)
@@ -205,7 +206,7 @@ struct VoicingStrip: View {
                 HStack(spacing: 8) {
                     DifficultyMeter(value: v.difficulty)
                     Text(v.baseFret == 0 ? "Open" : "Fret \(v.baseFret)")
-                        .font(.system(size: 12, weight: .medium, design: .rounded).monospacedDigit())
+                        .font(.system(size: 12, weight: .medium).monospacedDigit())
                         .foregroundStyle(Theme.textSecondary)
                 }
                 .fixedSize()
@@ -222,7 +223,7 @@ struct DifficultyMeter: View {
         HStack(spacing: 3) {
             ForEach(1...5, id: \.self) { i in
                 RoundedRectangle(cornerRadius: 1.5)
-                    .fill(i <= level ? AnyShapeStyle(Theme.accentGradient) : AnyShapeStyle(Color.white.opacity(0.1)))
+                    .fill(i <= level ? AnyShapeStyle(Theme.accent) : AnyShapeStyle(Theme.panelStroke))
                     .frame(width: 5, height: 6 + CGFloat(i) * 2.2)
             }
         }
@@ -250,10 +251,10 @@ struct DiagramCarousel: View {
                             .padding(10)
                             .background(
                                 RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                    .fill(isSelected ? Color.white.opacity(0.07) : Color.clear))
+                                    .fill(isSelected ? Theme.panel : Color.clear))
                             .overlay(
                                 RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                    .strokeBorder(isSelected ? AnyShapeStyle(Theme.accentGradient) : AnyShapeStyle(Color.clear), lineWidth: 1.5))
+                                    .strokeBorder(isSelected ? AnyShapeStyle(Theme.accent) : AnyShapeStyle(Color.clear), lineWidth: 1.5))
                             .scaleEffect(isSelected ? 1 : 0.94)
                             .opacity(isSelected ? 1 : 0.7)
                             .id(index)
@@ -317,8 +318,8 @@ struct TypePicker: View {
                                     withAnimation(.easeInOut(duration: 0.2)) { category = cat }
                                 }
                                 .buttonStyle(.plain)
-                                .font(.system(size: 12, weight: cat == category ? .bold : .medium, design: .rounded))
-                                .foregroundStyle(cat == category ? Theme.amber : Theme.textSecondary)
+                                .font(.system(size: 12, weight: cat == category ? .bold : .medium))
+                                .foregroundStyle(cat == category ? Theme.accent : Theme.textSecondary)
                                 .padding(.horizontal, 8)
                             }
                         }

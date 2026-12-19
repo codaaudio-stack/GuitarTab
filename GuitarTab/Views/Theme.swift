@@ -1,38 +1,96 @@
 import SwiftUI
+import AppKit
+import GuitarKit
 
-/// Colors and shared styling for the whole app.
+/// Light or dark, or follow macOS.
+enum AppearanceMode: String, CaseIterable, Identifiable {
+    case system, light, dark
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .system: return "Match System"
+        case .light: return "Light"
+        case .dark: return "Dark"
+        }
+    }
+}
+
+extension Color {
+    /// A color with one value for light mode and one for dark mode.
+    static func adaptive(light: UInt32, dark: UInt32) -> Color {
+        Color(nsColor: NSColor(name: nil) { appearance in
+            let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            return NSColor(hex: isDark ? dark : light)
+        })
+    }
+}
+
+extension NSColor {
+    convenience init(hex: UInt32) {
+        self.init(srgbRed: CGFloat((hex >> 16) & 0xFF) / 255,
+                  green: CGFloat((hex >> 8) & 0xFF) / 255,
+                  blue: CGFloat(hex & 0xFF) / 255,
+                  alpha: 1)
+    }
+}
+
+/// Frost Glass: cool neutral surfaces, one blue accent, and a color per chord step.
 enum Theme {
-    static let background = LinearGradient(
-        colors: [Color(red: 0.07, green: 0.07, blue: 0.10), Color(red: 0.10, green: 0.09, blue: 0.14)],
-        startPoint: .top, endPoint: .bottom)
+    // Surfaces
+    static let background = Color.adaptive(light: 0xF4F5F8, dark: 0x1C1C1E)
+    static let panel = Color.adaptive(light: 0xFFFFFF, dark: 0x2C2C2E)
+    static let panelStroke = Color.adaptive(light: 0xDADDE4, dark: 0x3A3A3C)
+    static let control = Color.adaptive(light: 0xFFFFFF, dark: 0x2C2C2E)
+    static let controlHover = Color.adaptive(light: 0xECEEF2, dark: 0x3A3A3C)
 
-    static let panel = Color.white.opacity(0.045)
-    static let panelStroke = Color.white.opacity(0.08)
+    // Text
+    static let textPrimary = Color.adaptive(light: 0x16181D, dark: 0xF5F5F7)
+    static let textSecondary = Color.adaptive(light: 0x5E6470, dark: 0xA1A1A6)
+    static let textTertiary = Color.adaptive(light: 0x8C929E, dark: 0x76767B)
+    static let controlText = Color.adaptive(light: 0x3A3F49, dark: 0xE5E5EA)
 
-    static let amber = Color(red: 1.00, green: 0.71, blue: 0.24)
-    static let coral = Color(red: 1.00, green: 0.42, blue: 0.33)
-    static let mint = Color(red: 0.35, green: 0.92, blue: 0.70)
-    static let accentGradient = LinearGradient(colors: [amber, coral], startPoint: .topLeading, endPoint: .bottomTrailing)
+    // Accent (also the root color)
+    static let accent = Color.adaptive(light: 0x2F6BFF, dark: 0x0A84FF)
+    static let onAccent = Color.white
+    /// Text drawn on a colored note dot.
+    static let dotText = Color.adaptive(light: 0xFFFFFF, dark: 0x0B0B0C)
 
-    static let textPrimary = Color.white.opacity(0.94)
-    static let textSecondary = Color.white.opacity(0.56)
-    static let textTertiary = Color.white.opacity(0.32)
+    // Chord-step colors
+    static let third = Color.adaptive(light: 0xE0457B, dark: 0xFF375F)
+    static let fifth = Color.adaptive(light: 0x13A58A, dark: 0x30D158)
+    static let seventh = Color.adaptive(light: 0x7A5AF8, dark: 0xBF5AF2)
+    static let second = Color.adaptive(light: 0xE8890C, dark: 0xFF9F0A)
+    static let fourth = Color.adaptive(light: 0xB58B00, dark: 0xFFD60A)
+    static let sixth = Color.adaptive(light: 0x0F8FC7, dark: 0x64D2FF)
+
+    /// The color for a chord or scale step, by degree (1 = root, 3 = third, 9 = ninth ...).
+    static func degreeColor(_ degree: Int) -> Color {
+        switch (max(degree, 1) - 1) % 7 + 1 {
+        case 1: return accent
+        case 2: return second
+        case 3: return third
+        case 4: return fourth
+        case 5: return fifth
+        case 6: return sixth
+        default: return seventh
+        }
+    }
 
     // Fretboard
-    static let boardTop = Color(red: 0.13, green: 0.11, blue: 0.10)
-    static let boardBottom = Color(red: 0.08, green: 0.07, blue: 0.07)
-    static let fretWire = Color(red: 0.78, green: 0.76, blue: 0.72)
-    static let nut = Color(red: 0.93, green: 0.91, blue: 0.86)
-    static let string = Color(red: 0.82, green: 0.80, blue: 0.76)
-    static let inlay = Color.white.opacity(0.14)
-    static let rangeTint = Color(red: 0.35, green: 0.62, blue: 1.0).opacity(0.10)
+    static let boardFill = Color.adaptive(light: 0xFFFFFF, dark: 0x2C2C2E)
+    static let fretWire = Color.adaptive(light: 0xC9CDD6, dark: 0x48484A)
+    static let string = Color.adaptive(light: 0x8C929E, dark: 0x8E8E93)
+    static let inlay = Color.adaptive(light: 0xE6E9EF, dark: 0x3A3A3C)
+    static let nut = Color.adaptive(light: 0x16181D, dark: 0xF5F5F7)
+    static let muted = Color.adaptive(light: 0x5E6470, dark: 0xA1A1A6)
+    static let rangeTint = Color.adaptive(light: 0x2F6BFF, dark: 0x0A84FF).opacity(0.08)
 
     static func tierColor(_ tier: Int) -> Color {
         switch tier {
-        case 1: return mint
-        case 2: return Color(red: 0.45, green: 0.72, blue: 1.0)
-        case 3: return amber
-        default: return Color(red: 0.86, green: 0.45, blue: 1.0)
+        case 1: return fifth
+        case 2: return accent
+        case 3: return second
+        default: return seventh
         }
     }
 }
@@ -44,8 +102,9 @@ struct GlassPanel: ViewModifier {
         content
             .background(
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .fill(Theme.panel)
-                    .background(.ultraThinMaterial.opacity(0.35), in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+                    .fill(Theme.panel.opacity(0.82))
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+                    .shadow(color: .black.opacity(0.05), radius: 10, y: 4)
             )
             .overlay(
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
@@ -60,7 +119,7 @@ extension View {
     }
 }
 
-/// A pill-shaped selectable chip with a sliding highlight.
+/// A rounded selectable button with a sliding highlight.
 struct Chip: View {
     let title: String
     let isSelected: Bool
@@ -74,24 +133,24 @@ struct Chip: View {
     var body: some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: 13, weight: isSelected ? .semibold : .medium, design: .rounded))
-                .foregroundStyle(isSelected ? Color.black.opacity(0.85) : Theme.textPrimary.opacity(hovering ? 1 : 0.78))
+                .font(.system(size: 13.5, weight: isSelected ? .semibold : .medium))
+                .foregroundStyle(isSelected ? Theme.onAccent : Theme.controlText)
                 .padding(.horizontal, 12)
-                .padding(.vertical, 7)
-                .frame(minWidth: minWidth)
+                .frame(minWidth: minWidth, minHeight: 34)
                 .background {
+                    let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
                     if isSelected {
                         if let namespace {
-                            Capsule().fill(Theme.accentGradient)
-                                .matchedGeometryEffect(id: highlightID, in: namespace)
+                            shape.fill(Theme.accent).matchedGeometryEffect(id: highlightID, in: namespace)
                         } else {
-                            Capsule().fill(Theme.accentGradient)
+                            shape.fill(Theme.accent)
                         }
                     } else {
-                        Capsule().fill(Color.white.opacity(hovering ? 0.09 : 0.04))
+                        shape.fill(hovering ? Theme.controlHover : Theme.control)
+                            .overlay(shape.strokeBorder(Theme.panelStroke))
                     }
                 }
-                .contentShape(Capsule())
+                .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }

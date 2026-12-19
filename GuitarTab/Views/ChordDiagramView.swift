@@ -44,7 +44,7 @@ struct ChordDiagramView: View {
                         line.move(to: CGPoint(x: labelWidth, y: y))
                         line.addLine(to: CGPoint(x: labelWidth + gridWidth, y: y))
                         let isNut = row == 0 && startFret == 1
-                        context.stroke(line, with: .color(isNut ? Theme.nut : Theme.fretWire.opacity(0.4)), lineWidth: isNut ? 5 : 1.2)
+                        context.stroke(line, with: .color(isNut ? Theme.nut : Theme.fretWire), lineWidth: isNut ? 4 : 1.2)
                     }
                     // Strings
                     for s in 0..<strings {
@@ -52,13 +52,13 @@ struct ChordDiagramView: View {
                         let x = column(s)
                         line.move(to: CGPoint(x: x, y: topSpace))
                         line.addLine(to: CGPoint(x: x, y: topSpace + gridHeight))
-                        context.stroke(line, with: .color(Theme.string.opacity(0.55)), lineWidth: 0.8 + CGFloat(strings - 1 - s) * 0.22)
+                        context.stroke(line, with: .color(Theme.string), lineWidth: 0.8 + CGFloat(strings - 1 - s) * 0.22)
                     }
                 }
 
                 if startFret > 1 {
                     Text("\(startFret)fr")
-                        .font(.system(size: 11, weight: .semibold, design: .rounded))
+                        .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(Theme.textSecondary)
                         .position(x: leftHanded ? labelWidth + gridWidth + 14 : 12, y: rowCenter(startFret))
                 }
@@ -66,7 +66,7 @@ struct ChordDiagramView: View {
                 ForEach(voicing.barres) { barre in
                     let x1 = column(barre.fromString), x2 = column(barre.toString)
                     Capsule()
-                        .fill(Theme.accentGradient.opacity(0.5))
+                        .fill(Theme.accent.opacity(0.22))
                         .frame(width: abs(x2 - x1) + dot * 0.7, height: dot * 0.7)
                         .position(x: (x1 + x2) / 2, y: rowCenter(barre.fret))
                 }
@@ -77,13 +77,13 @@ struct ChordDiagramView: View {
                     Group {
                         if let fret = voicing.frets[s] {
                             if fret == 0 {
-                                Circle().strokeBorder(Theme.amber, lineWidth: 1.8)
+                                Circle().strokeBorder(Theme.degreeColor(chord.interval(of: tuning.pitchClass(string: s, fret: 0))?.degree ?? 1), lineWidth: 1.8)
                                     .frame(width: dot * 0.55, height: dot * 0.55)
                             }
                         } else {
                             Image(systemName: "xmark")
                                 .font(.system(size: dot * 0.38, weight: .heavy))
-                                .foregroundStyle(Theme.coral.opacity(0.9))
+                                .foregroundStyle(Theme.muted)
                         }
                     }
                     .position(x: x, y: topSpace - 13)
@@ -94,8 +94,8 @@ struct ChordDiagramView: View {
                     }
 
                     Text(tuning.stringNames[s])
-                        .font(.system(size: 10, weight: .semibold, design: .rounded))
-                        .foregroundStyle(Theme.textTertiary)
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(Theme.textSecondary)
                         .position(x: x, y: topSpace + gridHeight + 12)
                 }
             }
@@ -104,10 +104,9 @@ struct ChordDiagramView: View {
 
     private func marker(string: Int, fret: Int) -> FretMarker {
         let pitch = tuning.pitchClass(string: string, fret: fret)
-        let isRoot = pitch == chord.root.pitchClass
         return FretMarker(string: string, fret: fret,
                           label: ChordMarkers.label(string: string, fret: fret, voicing: voicing, chord: chord, tuning: tuning, style: labelStyle),
-                          role: isRoot ? .root : .chordTone)
+                          degree: chord.interval(of: pitch)?.degree ?? 1)
     }
 }
 
@@ -130,10 +129,10 @@ enum ChordMarkers {
         voicing.frets.enumerated().compactMap { string, fret in
             guard let fret else { return nil }
             let pitch = tuning.pitchClass(string: string, fret: fret)
-            let role: FretMarker.Role = fret == 0 ? .open : (pitch == chord.root.pitchClass ? .root : .chordTone)
             return FretMarker(string: string, fret: fret,
                               label: label(string: string, fret: fret, voicing: voicing, chord: chord, tuning: tuning, style: style),
-                              role: role)
+                              degree: chord.interval(of: pitch)?.degree ?? 1,
+                              isOpen: fret == 0)
         }
     }
 }

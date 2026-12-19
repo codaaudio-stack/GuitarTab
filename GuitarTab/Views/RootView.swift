@@ -42,8 +42,8 @@ struct RootView: View {
             List(AppSection.allCases, selection: $section) { item in
                 Label {
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(item.title).font(.system(size: 13, weight: .semibold, design: .rounded))
-                        Text(item.subtitle).font(.system(size: 10.5, design: .rounded)).foregroundStyle(.secondary)
+                        Text(item.title).font(.system(size: 13, weight: .semibold))
+                        Text(item.subtitle).font(.system(size: 10.5)).foregroundStyle(.secondary)
                     }
                 } icon: {
                     Image(systemName: item.symbol)
@@ -74,7 +74,7 @@ struct RootView: View {
             }
             .animation(.easeInOut(duration: 0.2), value: section)
         }
-        .tint(Theme.amber)
+        .tint(Theme.accent)
     }
 }
 
@@ -87,15 +87,15 @@ struct TuningBadge: View {
             HStack(spacing: 8) {
                 Image(systemName: "tuningfork")
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(settings.tuning.name).font(.system(size: 11.5, weight: .semibold, design: .rounded))
+                    Text(settings.tuning.name).font(.system(size: 11.5, weight: .semibold))
                     Text(settings.tuning.notation + (settings.leftHanded ? " · Left-handed" : ""))
-                        .font(.system(size: 10, design: .rounded))
+                        .font(.system(size: 10))
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
             }
             .padding(10)
-            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.white.opacity(0.05)))
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.control))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -111,20 +111,20 @@ struct ModePlaceholderView: View {
         VStack(spacing: 16) {
             Image(systemName: section.symbol)
                 .font(.system(size: 46, weight: .light))
-                .foregroundStyle(Theme.accentGradient)
+                .foregroundStyle(Theme.accent)
             Text(section.title + " mode")
-                .font(.system(size: 30, weight: .bold, design: .rounded))
+                .font(.system(size: 30, weight: .bold))
                 .foregroundStyle(Theme.textPrimary)
             Text(detail)
-                .font(.system(size: 14, design: .rounded))
+                .font(.system(size: 14))
                 .foregroundStyle(Theme.textSecondary)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 420)
             Text("Coming in phase \(phase)")
-                .font(.system(size: 11, weight: .bold, design: .rounded))
-                .foregroundStyle(Theme.amber)
+                .font(.system(size: 11, weight: .bold))
+                .foregroundStyle(Theme.accent)
                 .padding(.horizontal, 12).padding(.vertical, 6)
-                .background(Capsule().fill(Theme.amber.opacity(0.12)))
+                .background(Capsule().fill(Theme.accent.opacity(0.12)))
         }
         .padding(40)
         .glassPanel(cornerRadius: 28)

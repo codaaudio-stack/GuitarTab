@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 import GuitarKit
 
 @main
@@ -10,7 +11,14 @@ struct GuitarTabApp: App {
             RootView()
                 .environment(settings)
                 .frame(minWidth: 1100, minHeight: 760)
-                .preferredColorScheme(.dark)
+                .onChange(of: settings.appearance, initial: true) { _, mode in
+                    // Setting the app's appearance switches every window, including Settings.
+                    switch mode {
+                    case .system: NSApp.appearance = nil
+                    case .light: NSApp.appearance = NSAppearance(named: .aqua)
+                    case .dark: NSApp.appearance = NSAppearance(named: .darkAqua)
+                    }
+                }
         }
         .windowStyle(.hiddenTitleBar)
         .windowToolbarStyle(.unified(showsTitle: false))
@@ -18,7 +26,6 @@ struct GuitarTabApp: App {
         Settings {
             SettingsView()
                 .environment(settings)
-                .preferredColorScheme(.dark)
         }
     }
 }
