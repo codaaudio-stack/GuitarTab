@@ -67,7 +67,12 @@ struct LegendPanel: View {
     private var dotKey: some View {
         let columns = [GridItem(.flexible(), alignment: .leading), GridItem(.flexible(), alignment: .leading)]
         return LazyVGrid(columns: columns, alignment: .leading, spacing: 7) {
-            KeyRow(symbol: AnyView(SwatchDot(degree: 1)), text: "Root (\(chord.root.pretty))")
+            if style == .fingers {
+                KeyRow(symbol: AnyView(Circle().fill(Theme.control).overlay(Circle().strokeBorder(settings.fretboardShade.palette.rootRing, lineWidth: 2)).frame(width: 14, height: 14)),
+                       text: "Ring = root (\(chord.root.pretty))")
+            } else {
+                KeyRow(symbol: AnyView(SwatchDot(degree: 1)), text: "Root (\(chord.root.pretty))")
+            }
             KeyRow(symbol: AnyView(SwatchDot(degree: 1, isOpen: true)), text: "Open string")
             KeyRow(symbol: AnyView(Image(systemName: "xmark").font(.system(size: 9, weight: .heavy)).foregroundStyle(Theme.muted)),
                    text: "Don't play")
@@ -144,17 +149,35 @@ struct LegendPanel: View {
         }
     }
 
+    /// The shape as a tiny tab: each string's name above the fret to press (x = don't play, 0 = open).
     private func voicingSummary(_ voicing: Voicing) -> some View {
-        HStack(spacing: 10) {
-            Label(voicing.shape, systemImage: "hand.raised")
-                .font(.system(size: 11, weight: .semibold, design: .monospaced))
-            Spacer()
-            Text("\(voicing.soundingStrings.count) strings")
-            Text(voicing.baseFret == 0 ? "Open" : "Fret \(voicing.baseFret)")
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("Frets to press, low to high string")
+                Spacer()
+                Text(voicing.baseFret == 0 ? "Open" : "Fret \(voicing.baseFret)")
+            }
+            .font(.system(size: 10.5))
+            .foregroundStyle(Theme.textSecondary)
+
+            HStack(spacing: 4) {
+                ForEach(Array(voicing.frets.enumerated()), id: \.offset) { string, fret in
+                    VStack(spacing: 2) {
+                        Text(tuning.stringNames[string])
+                            .font(.system(size: 9.5, weight: .semibold))
+                            .foregroundStyle(Theme.textTertiary)
+                        Text(fret.map(String.init) ?? "x")
+                            .font(.system(size: 13, weight: .semibold).monospacedDigit())
+                            .foregroundStyle(fret == nil ? Theme.muted : Theme.textPrimary)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 4)
+                    .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Theme.control))
+                    .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Theme.panelStroke))
+                }
+            }
+            .help("x = don't play that string, 0 = play it open, any other number = the fret to press")
         }
-        .font(.system(size: 10.5, weight: .medium))
-        .foregroundStyle(Theme.textSecondary)
-        .lineLimit(1)
     }
 }
 

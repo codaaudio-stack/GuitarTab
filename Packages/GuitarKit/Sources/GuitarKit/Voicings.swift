@@ -27,6 +27,11 @@ public struct Voicing: Hashable, Codable, Sendable, Identifiable {
     public var highestFret: Int { frets.compactMap { $0 }.max() ?? 0 }
     public var soundingStrings: [Int] { frets.indices.filter { frets[$0] != nil } }
 
+    /// Readable shape with a space between strings, such as "x 4 6 6 5 4" or "x x 11 13 14 12".
+    public var spacedShape: String {
+        frets.map { $0.map(String.init) ?? "x" }.joined(separator: " ")
+    }
+
     /// Compact shape such as "x32010" (frets above 9 are wrapped in parentheses).
     public var shape: String {
         frets.map { fret -> String in

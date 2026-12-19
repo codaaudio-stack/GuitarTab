@@ -223,9 +223,10 @@ struct VoicingStrip: View {
             if voicings.indices.contains(selected) {
                 let v = voicings[selected]
                 HStack(spacing: 10) {
-                    Text(v.shape)
-                        .font(.system(size: 13, weight: .semibold, design: .monospaced))
+                    Text(v.spacedShape)
+                        .font(.system(size: 13, weight: .semibold).monospacedDigit())
                         .foregroundStyle(Theme.textPrimary)
+                        .help("Fret per string, low E to high E. x = don't play, 0 = open")
                     DifficultyMeter(value: v.difficulty)
                     Text(v.baseFret == 0 ? "Open" : "Fret \(v.baseFret)")
                         .font(.system(size: 12, weight: .medium).monospacedDigit())
