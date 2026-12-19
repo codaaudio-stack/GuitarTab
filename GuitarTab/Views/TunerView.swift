@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 import GuitarKit
 
 /// Tuner and input check: shows the note being played, how far off it is, the nearest
