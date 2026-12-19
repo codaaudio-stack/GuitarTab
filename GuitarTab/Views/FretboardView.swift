@@ -15,10 +15,6 @@ struct FretMarker: Identifiable, Hashable {
     var id: String { "\(string)-\(fret)" }
 }
 
-extension Barre: Identifiable {
-    public var id: String { "\(fret)-\(finger)-\(fromString)-\(toString)" }
-}
-
 /// Geometry shared by the fretboard canvas and its overlays.
 struct FretboardLayout {
     let size: CGSize

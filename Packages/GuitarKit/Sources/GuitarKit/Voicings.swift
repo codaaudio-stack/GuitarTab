@@ -1,7 +1,8 @@
 import Foundation
 
 /// One finger laid flat across several strings.
-public struct Barre: Hashable, Codable, Sendable {
+public struct Barre: Hashable, Codable, Sendable, Identifiable {
+    public var id: String { "\(fret)-\(finger)-\(fromString)-\(toString)" }
     public let fret: Int
     public let finger: Int
     /// Lowest and highest string covered (string indexes, low = 0).
