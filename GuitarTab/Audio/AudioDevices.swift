@@ -125,10 +125,18 @@ enum AudioDevices {
     }
 
     @discardableResult
-    private static func get<T>(_ id: AudioObjectID, _ selector: AudioObjectPropertySelector, _ value: inout T) -> Bool {
+    private static func get<T: BinaryInteger & BitwiseCopyable>(_ id: AudioObjectID, _ selector: AudioObjectPropertySelector, _ value: inout T) -> Bool {
         var address = AudioObjectPropertyAddress(mSelector: selector, mScope: kAudioObjectPropertyScopeGlobal,
                                                  mElement: kAudioObjectPropertyElementMain)
         var size = UInt32(MemoryLayout<T>.size)
+        return withUnsafeMutableBytes(of: &value) { AudioObjectGetPropertyData(id, &address, 0, nil, &size, $0.baseAddress!) } == noErr
+    }
+
+    @discardableResult
+    private static func get(_ id: AudioObjectID, _ selector: AudioObjectPropertySelector, _ value: inout Float64) -> Bool {
+        var address = AudioObjectPropertyAddress(mSelector: selector, mScope: kAudioObjectPropertyScopeGlobal,
+                                                 mElement: kAudioObjectPropertyElementMain)
+        var size = UInt32(MemoryLayout<Float64>.size)
         return AudioObjectGetPropertyData(id, &address, 0, nil, &size, &value) == noErr
     }
 }
