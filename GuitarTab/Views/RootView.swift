@@ -2,7 +2,7 @@ import SwiftUI
 import GuitarKit
 
 enum AppSection: String, CaseIterable, Identifiable {
-    case chords, learn, improvise, scales
+    case chords, learn, improvise, scales, tuner
     var id: String { rawValue }
 
     var title: String {
@@ -11,6 +11,7 @@ enum AppSection: String, CaseIterable, Identifiable {
         case .learn: return "Learn"
         case .improvise: return "Improvise"
         case .scales: return "Scales"
+        case .tuner: return "Tuner"
         }
     }
 
@@ -20,6 +21,7 @@ enum AppSection: String, CaseIterable, Identifiable {
         case .learn: return "graduationcap"
         case .improvise: return "waveform.and.mic"
         case .scales: return "music.note.list"
+        case .tuner: return "tuningfork"
         }
     }
 
@@ -29,6 +31,7 @@ enum AppSection: String, CaseIterable, Identifiable {
         case .learn: return "Play the chord shown"
         case .improvise: return "Play, and get ideas"
         case .scales: return "Any scale, any range"
+        case .tuner: return "Tune up and check your input"
         }
     }
 }
@@ -68,6 +71,7 @@ struct RootView: View {
                                                          detail: "Hears the chord you play and suggests 8 musical next chords: 4 basic and 4 advanced.")
                     case .scales: ModePlaceholderView(section: .scales, phase: 4,
                                                       detail: "Pick any scale and a fret range. Notes glow as you play them, then repeat or move to the next range.")
+                    case .tuner: TunerView()
                     }
                 }
                 .transition(.opacity)
