@@ -5,7 +5,7 @@ import XCTest
 /// repeat at an octave or more below the string just plucked. The tuner must still name the
 /// new string, in the right octave.
 final class OctaveTests: XCTestCase {
-    var ratio = 0.4
+    var ratio = 0.0
 
     func run(rate: Double, inharmonicity: Double, rig: Rig, open: [Int], earlierLevel: Double) -> (correct: Int, total: Int, misses: [String]) {
         var notes: [GuitarSynth.Note] = []
@@ -29,8 +29,7 @@ final class OctaveTests: XCTestCase {
         }
         let audio = rig.apply(mix, sampleRate: rate)
         let analyzer = AudioAnalyzer(sampleRate: rate, lowestNote: 40)
-        analyzer.chordsEnabled = false
-        analyzer.pitch.subharmonicRatio = ratio
+                analyzer.pitch.subharmonicRatio = ratio
         var stab = NoteStabilizer()
         var correct = 0, total = 0
         var misses: [String: Int] = [:]
@@ -44,12 +43,6 @@ final class OctaveTests: XCTestCase {
             if note == open[idx] { correct += 1 } else { misses["\(open[idx])→\(note)", default: 0] += 1 }
         }
         return (correct, total, misses.sorted { $0.value > $1.value }.prefix(6).map { "\($0.key) ×\($0.value)" })
-    }
-
-    func testWithoutCorrection() {
-        ratio = 0
-        let r = run(rate: 44100, inharmonicity: 0.0003, rig: .direct, open: [40, 45, 50, 55, 59, 64], earlierLevel: 1)
-        print("WITHOUT correction:", r.correct, r.total, r.misses)
     }
 
     func testOpenStringsWhileOthersRing() {
@@ -76,8 +69,7 @@ final class OctaveTests: XCTestCase {
         let high = synth.render([.init(midi: 64, start: 1, velocity: 0.8)], duration: 3)
         let mix = zip(low, high).map { $0 * 0.5 + $1 }
         let analyzer = AudioAnalyzer(sampleRate: rate, lowestNote: 40)
-        analyzer.chordsEnabled = false
-        analyzer.pitch.subharmonicRatio = ratio
+                analyzer.pitch.subharmonicRatio = ratio
         var stab = NoteStabilizer()
         var ok = 0, total = 0
         var seen: [String: Int] = [:]

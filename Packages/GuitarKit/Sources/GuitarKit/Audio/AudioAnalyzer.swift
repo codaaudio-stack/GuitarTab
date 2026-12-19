@@ -22,6 +22,11 @@ public final class AudioAnalyzer {
     public let chordHop: Int
     public var pitchEnabled = true
     public var chordsEnabled = true
+    /// Uses the latest chord frame to pick the octave of single-note readings (see
+    /// `chooseOctave`). Needs `chordsEnabled`.
+    public var octaveFromChords = true
+
+    private var lastFrame: PolyphonicFrame?
 
     private var history: [Float]
     private var filled = 0
@@ -44,7 +49,44 @@ public final class AudioAnalyzer {
         history = [Float](repeating: 0, count: max(pitch.windowSize, chords.windowSize))
     }
 
+    /// Strings still ringing from before (or in sympathy) make the combined waveform repeat
+    /// at an octave or more below the note being played, and a fading low string can look
+    /// like its own octave. The chord frame has already separated the ringing notes by their
+    /// harmonics, so: keep the reading if the frame hears that note clearly; otherwise move to the
+    /// strongest multiple (×2, ×3, ×4) the frame hears; if it hears none, keep the reading.
+    static func chooseOctave(_ reading: PitchReading, frame: PolyphonicFrame, maxFrequency: Double) -> PitchReading? {
+        guard !frame.notes.isEmpty else { return reading }
+        // Match by frequency (within 60 cents), so a reading pulled off pitch by the mix of
+        // strings still finds its note.
+        func note(_ f: Double, within cents: Double = 60) -> DetectedNote? {
+            frame.notes.filter { abs(1200 * log2($0.frequency / f)) < cents }.max { $0.strength < $1.strength }
+        }
+        let baseNote = note(reading.frequency, within: 100)
+        let base = baseNote?.strength ?? 0
+        var best: (m: Int, strength: Float)?
+        for m in 2...4 {
+            let f = reading.frequency * Double(m)
+            guard f <= maxFrequency * 1.05, let n = note(f), n.strength >= 0.2 else { continue }
+            if best == nil || n.strength > best!.strength { best = (m, n.strength) }
+        }
+        // A note the frame hears clearly stays, unless a multiple is far louder (a string
+        // just plucked over a quieter one still ringing).
+        guard let best, base < 0.4 * best.strength else {
+            // Between two notes the period of the mix can land well off any string; the frame
+            // knows where the string really is, so drop such a reading rather than show it.
+            if let b = baseNote, abs(1200 * log2(b.frequency / reading.frequency)) > 30 { return nil }
+            return reading
+        }
+        var r = reading
+        r.frequency *= Double(best.m)
+        // Take the frame's own estimate when it's close, as the multiplied reading carries
+        // any pull from the other strings.
+        if let n = note(r.frequency) { r.frequency = n.frequency }
+        return r
+    }
+
     public func reset() {
+        lastFrame = nil
         for i in history.indices { history[i] = 0 }
         filled = 0; sinceP = 0; sinceC = 0; totalSamples = 0
     }
@@ -68,13 +110,19 @@ public final class AudioAnalyzer {
             if sinceP >= pitchHop {
                 sinceP = 0
                 if pitchEnabled && filled >= pitch.windowSize {
-                    events.append(.pitch(history.withUnsafeBufferPointer { pitch.detect($0) }, time: time))
+                    var reading = history.withUnsafeBufferPointer { pitch.detect($0) }
+                    if octaveFromChords, chordsEnabled, let r = reading, let frame = lastFrame {
+                        reading = Self.chooseOctave(r, frame: frame, maxFrequency: pitch.maxFrequency)
+                    }
+                    events.append(.pitch(reading, time: time))
                 }
             }
             if sinceC >= chordHop {
                 sinceC = 0
                 if chordsEnabled && filled >= chords.windowSize {
-                    events.append(.chord(history.withUnsafeBufferPointer { chords.analyze($0) }, time: time))
+                    let frame = history.withUnsafeBufferPointer { chords.analyze($0) }
+                    lastFrame = frame
+                    events.append(.chord(frame, time: time))
                 }
             }
         }

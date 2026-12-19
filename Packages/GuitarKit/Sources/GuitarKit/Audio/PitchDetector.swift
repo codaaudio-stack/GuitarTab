@@ -100,7 +100,7 @@ public final class PitchDetector {
         // Strings that are still ringing (or ringing in sympathy) share periods with the new
         // note, so the combined waveform can repeat at an octave or a twelfth below it. Check
         // the spectrum and step up when the lower "fundamental" has almost no energy of its own.
-        let corrected = correctSubharmonic(samples, frequency: sampleRate / lag)
+        let corrected = subharmonicRatio > 0 ? correctSubharmonic(samples, frequency: sampleRate / lag) : sampleRate / lag
         if corrected > sampleRate / lag * 1.5 {
             let target = sampleRate / corrected
             if let refined = refinePeak(near: target, upper: upper) { lag = refined } else { lag = target }
@@ -132,7 +132,9 @@ public final class PitchDetector {
 
     /// Ratio of energy outside the step-up candidate's harmonics to energy on them, below
     /// which the lower pitch is treated as a subharmonic.
-    public var subharmonicRatio: Double = 0.4
+    /// Off by default: the analyzer picks octaves from chord frames, which handles ringing
+    /// strings far better. Kept for callers that run pitch detection alone.
+    public var subharmonicRatio: Double = 0
 
     private lazy var specLength = min(Int(sampleRate * 0.085).nextPowerOfTwo / 2 * 2, 8192)
     private lazy var specFFT = FFT(size: specLength * 2)
