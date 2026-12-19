@@ -1,0 +1,448 @@
+import SwiftUI
+import GuitarKit
+
+enum ChordDisplayMode: String, CaseIterable, Identifiable {
+    case fretboard = "Fretboard"
+    case diagrams = "Diagrams"
+    var id: String { rawValue }
+}
+
+/// Browse any chord: pick a root and a chord type, see every way to play it.
+struct ChordBrowserView: View {
+    @Environment(AppSettings.self) private var settings
+
+    @State private var root = PitchClass(1)
+    /// Lowest note when it isn't the root (inversions and slash chords).
+    @State private var bass: PitchClass? = nil
+    @State private var chordType = ChordType.named("m")
+    @State private var displayMode: ChordDisplayMode = .fretboard
+    @State private var voicings: [Voicing] = []
+    @State private var selected = 0
+
+    @Namespace private var rootHighlight
+    @Namespace private var typeHighlight
+
+    private var chord: Chord {
+        Chord(root: root, type: chordType, style: settings.accidentalStyle).withBass(bass, style: settings.accidentalStyle)
+    }
+    private var voicing: Voicing? { voicings.indices.contains(selected) ? voicings[selected] : nil }
+    private var voicingKey: String { "\(chord.id)|\(settings.tuningID)" }
+
+    var body: some View {
+        VStack(spacing: 18) {
+            // Fixed-height header: the key grows sideways (extra columns), never taller,
+            // so the fretboard below keeps its size and position.
+            HStack(alignment: .top, spacing: 16) {
+                VStack(alignment: .leading, spacing: 18) {
+                    ChordHeader(chord: chord)
+                    HStack(spacing: 12) {
+                        Picker("View", selection: $displayMode) {
+                            ForEach(ChordDisplayMode.allCases) { Text($0.rawValue).tag($0) }
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                        .frame(width: 180)
+                        Picker("Labels", selection: Bindable(settings).labelStyle) {
+                            ForEach(NoteLabelStyle.allCases) { Text($0.title).tag($0) }
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                        .frame(width: 220)
+                        Spacer(minLength: 0)
+                    }
+                }
+                .fixedSize(horizontal: true, vertical: false)
+                LegendPanel(chord: chord, voicing: voicing, tuning: settings.tuning, style: settings.labelStyle)
+            }
+            .frame(height: LegendPanel.maxHeight, alignment: .top)
+            .padding(.top, 8)
+
+            display
+                .frame(maxWidth: .infinity)
+                .frame(height: 270)
+                .padding(18)
+                .glassPanel(cornerRadius: 22)
+
+            VoicingStrip(voicings: voicings, selected: $selected)
+
+            VStack(spacing: 12) {
+                RootPicker(root: $root, style: settings.accidentalStyle, namespace: rootHighlight)
+                TypePicker(chordType: $chordType, namespace: typeHighlight)
+                BassPicker(chord: chord, bass: $bass, style: settings.accidentalStyle)
+            }
+            .padding(16)
+            .frame(maxHeight: .infinity, alignment: .top)
+            .glassPanel(cornerRadius: 22)
+        }
+        .padding(.horizontal, 28)
+        .padding(.bottom, 20)
+        .task(id: voicingKey) { await loadVoicings() }
+        .onChange(of: root) { _, _ in bass = nil }
+        .onKeyPress(.leftArrow) { step(-1); return .handled }
+        .onKeyPress(.rightArrow) { step(1); return .handled }
+        .focusable()
+        .focusEffectDisabled()
+    }
+
+    @ViewBuilder private var display: some View {
+        if let voicing {
+            switch displayMode {
+            case .fretboard:
+                FretboardView(
+                    tuning: settings.tuning,
+                    fretCount: settings.fretCount,
+                    markers: ChordMarkers.markers(for: voicing, chord: chord, tuning: settings.tuning, style: settings.labelStyle),
+                    barres: settings.labelStyle == .fingers ? voicing.barres.filter { $0.finger == 1 } : [],
+                    mutedStrings: Set(voicing.frets.indices.filter { voicing.frets[$0] == nil }),
+                    leftHanded: settings.leftHanded)
+            case .diagrams:
+                DiagramCarousel(voicings: voicings, selected: $selected, chord: chord)
+            }
+        } else {
+            VStack(spacing: 8) {
+                ProgressView().controlSize(.small)
+                Text(voicings.isEmpty ? "Finding voicings…" : "")
+                    .foregroundStyle(Theme.textSecondary)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    private func step(_ delta: Int) {
+        guard !voicings.isEmpty else { return }
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
+            selected = (selected + delta + voicings.count) % voicings.count
+        }
+    }
+
+    private func loadVoicings() async {
+        let chord = chord
+        let tuning = settings.tuning
+        let result = await Task.detached(priority: .userInitiated) {
+            VoicingGenerator.voicings(for: chord, tuning: tuning)
+        }.value
+        guard !Task.isCancelled else { return }
+        withAnimation(.spring(response: 0.4, dampingFraction: 0.85)) {
+            voicings = result
+            selected = 0
+        }
+    }
+}
+
+/// Large chord title with its formula and notes.
+struct ChordHeader: View {
+    let chord: Chord
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(chord.prettySymbol)
+                .font(.system(size: 54, weight: .semibold))
+                .tracking(-1)
+                .foregroundStyle(Theme.textPrimary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .contentTransition(.numericText())
+                .animation(.spring(response: 0.35, dampingFraction: 0.8), value: chord.symbol)
+            HStack(spacing: 10) {
+                Text(chord.displayName + (chord.inversionName.map { " · " + $0 } ?? ""))
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(Theme.textSecondary)
+                    .lineLimit(1)
+                TierBadge(tier: chord.type.tier)
+            }
+            HStack(spacing: 8) {
+                InfoPill(title: "Symbols", value: chord.type.symbols.map { $0.isEmpty ? "maj" : $0 }.joined(separator: "  "))
+                InfoPill(title: "Steps", value: chord.type.formula)
+            }
+            .lineLimit(1)
+        }
+    }
+}
+
+struct InfoPill: View {
+    let title: String
+    let value: String
+    var body: some View {
+        HStack(spacing: 6) {
+            Text(title.uppercased())
+                .font(.system(size: 9.5, weight: .bold))
+                .tracking(0.8)
+                .foregroundStyle(Theme.textTertiary)
+            Text(value)
+                .font(.system(size: 12.5, weight: .semibold))
+                .foregroundStyle(Theme.textPrimary)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .background(Capsule().fill(Theme.control))
+        .overlay(Capsule().strokeBorder(Theme.panelStroke))
+    }
+}
+
+struct TierBadge: View {
+    let tier: ChordTier
+    var body: some View {
+        Text(tier.label)
+            .font(.system(size: 11, weight: .bold))
+            .foregroundStyle(Theme.tierColor(tier.rawValue))
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .background(Capsule().fill(Theme.tierColor(tier.rawValue).opacity(0.14)))
+    }
+}
+
+/// Numbered buttons to flip between voicings, with a difficulty hint.
+struct VoicingStrip: View {
+    let voicings: [Voicing]
+    @Binding var selected: Int
+    @Namespace private var highlight
+
+    private func step(_ delta: Int) {
+        guard !voicings.isEmpty else { return }
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
+            selected = (selected + delta + voicings.count) % voicings.count
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: 10) {
+            StepButton(symbol: "chevron.left", help: "Previous voicing (←)") { step(-1) }
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(voicings.indices, id: \.self) { index in
+                            Chip(title: "\(index + 1)", isSelected: index == selected, namespace: highlight, highlightID: "voicing", minWidth: 34) {
+                                withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) { selected = index }
+                            }
+                            .id(index)
+                        }
+                    }
+                    .padding(.vertical, 2)
+                }
+                .onChange(of: selected) { _, new in
+                    withAnimation { proxy.scrollTo(new, anchor: .center) }
+                }
+            }
+            StepButton(symbol: "chevron.right", help: "Next voicing (→)") { step(1) }
+            if voicings.indices.contains(selected) {
+                let v = voicings[selected]
+                HStack(spacing: 10) {
+                    Text(v.spacedShape)
+                        .font(.system(size: 13, weight: .semibold).monospacedDigit())
+                        .foregroundStyle(Theme.textPrimary)
+                        .help("Fret per string, low E to high E. x = don't play, 0 = open")
+                    DifficultyMeter(value: v.difficulty)
+                    Text(v.baseFret == 0 ? "Open" : "Fret \(v.baseFret)")
+                        .font(.system(size: 12, weight: .medium).monospacedDigit())
+                        .foregroundStyle(Theme.textSecondary)
+                }
+                .fixedSize()
+            }
+        }
+        .frame(height: 38)
+    }
+}
+
+private struct StepButton: View {
+    let symbol: String
+    let help: String
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 12, weight: .bold))
+                .foregroundStyle(Theme.controlText)
+                .frame(width: 34, height: 34)
+                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.control))
+                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.panelStroke))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(help)
+    }
+}
+
+struct DifficultyMeter: View {
+    let value: Double
+    var body: some View {
+        let level = min(5, max(1, Int((value / 2).rounded(.up))))
+        HStack(spacing: 3) {
+            ForEach(1...5, id: \.self) { i in
+                RoundedRectangle(cornerRadius: 1.5)
+                    .fill(i <= level ? AnyShapeStyle(Theme.accent) : AnyShapeStyle(Theme.panelStroke))
+                    .frame(width: 5, height: 6 + CGFloat(i) * 2.2)
+            }
+        }
+        .frame(height: 18, alignment: .bottom)
+        .help("Difficulty")
+    }
+}
+
+/// All voicings as chord boxes; the selected one is lifted and lit.
+struct DiagramCarousel: View {
+    @Environment(AppSettings.self) private var settings
+    let voicings: [Voicing]
+    @Binding var selected: Int
+    let chord: Chord
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 18) {
+                    ForEach(voicings.indices, id: \.self) { index in
+                        let isSelected = index == selected
+                        ChordDiagramView(voicing: voicings[index], chord: chord, tuning: settings.tuning,
+                                         labelStyle: settings.labelStyle, leftHanded: settings.leftHanded,
+                                         palette: settings.fretboardShade.palette)
+                            .frame(width: 190, height: 240)
+                            .padding(10)
+                            .background(
+                                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                    .fill(isSelected ? Theme.panel : Color.clear))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                    .strokeBorder(isSelected ? AnyShapeStyle(Theme.accent) : AnyShapeStyle(Color.clear), lineWidth: 1.5))
+                            .scaleEffect(isSelected ? 1 : 0.94)
+                            .opacity(isSelected ? 1 : 0.7)
+                            .id(index)
+                            .onTapGesture {
+                                withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) { selected = index }
+                            }
+                    }
+                }
+                .padding(.horizontal, 6)
+            }
+            .onChange(of: selected) { _, new in
+                withAnimation(.easeInOut(duration: 0.35)) { proxy.scrollTo(new, anchor: .center) }
+            }
+        }
+    }
+}
+
+struct RootPicker: View {
+    @Binding var root: PitchClass
+    let style: AccidentalStyle
+    let namespace: Namespace.ID
+
+    var body: some View {
+        HStack(spacing: 4) {
+            ForEach(PitchClass.all, id: \.self) { pc in
+                Chip(title: pc.spelled(style).pretty, isSelected: pc == root, namespace: namespace, highlightID: "root", minWidth: 44) {
+                    withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) { root = pc }
+                }
+                .frame(maxWidth: .infinity)
+            }
+        }
+    }
+}
+
+/// Every chord type, always visible, grouped by family.
+struct TypePicker: View {
+    @Binding var chordType: ChordType
+    let namespace: Namespace.ID
+
+    private let columns = [GridItem(.adaptive(minimum: 70), spacing: 4, alignment: .leading)]
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            ScrollView(.vertical) {
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(ChordCategory.allCases, id: \.self) { category in
+                        let types = ChordType.all.filter { $0.category == category }
+                        if !types.isEmpty {
+                            HStack(alignment: .top, spacing: 10) {
+                                Text(category.rawValue.uppercased())
+                                    .font(.system(size: 9.5, weight: .bold))
+                                    .tracking(0.6)
+                                    .foregroundStyle(Theme.textSecondary)
+                                    .frame(width: 92, alignment: .leading)
+                                    .padding(.top, 11)
+                                LazyVGrid(columns: columns, alignment: .leading, spacing: 4) {
+                                    ForEach(types) { type in
+                                        Chip(title: type.symbol.isEmpty ? "Major" : type.symbol, isSelected: type == chordType,
+                                             namespace: namespace, highlightID: "type", minWidth: 66) {
+                                            withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) { chordType = type }
+                                        }
+                                        .help("\(type.name) · \(type.tier.label)")
+                                    }
+                                }
+                            }
+                            .id(category)
+                        }
+                    }
+                }
+                .padding(.vertical, 2)
+                .padding(.trailing, 6)
+            }
+            // Fill whatever height the window leaves, so less scrolling is needed.
+            .frame(minHeight: 150, maxHeight: .infinity)
+            .onAppear { proxy.scrollTo(chordType.category, anchor: .top) }
+        }
+    }
+}
+
+/// Choose the lowest note: the root, another chord tone (an inversion) or any other note (a slash chord).
+struct BassPicker: View {
+    let chord: Chord
+    @Binding var bass: PitchClass?
+    let style: AccidentalStyle
+    @Namespace private var highlight
+
+    private var tones: [(Interval, SpelledNote)] {
+        Array(zip(chord.type.intervals, chord.rootPosition.notes)).filter { $0.0.degree != 1 }
+    }
+
+    private var otherNotes: [PitchClass] {
+        let used = chord.rootPosition.pitchClasses
+        return PitchClass.all.filter { !used.contains($0) }
+    }
+
+    private func inversionLabel(_ interval: Interval) -> String {
+        switch (interval.degree - 1) % 7 + 1 {
+        case 3: return "1st inv"
+        case 5: return "2nd inv"
+        case 7: return "3rd inv"
+        default: return interval.description
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text("BASS")
+                .font(.system(size: 10, weight: .bold))
+                .tracking(0.8)
+                .foregroundStyle(Theme.textSecondary)
+                .frame(width: 40, alignment: .leading)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 4) {
+                    Chip(title: "Root (\(chord.root.pretty))", isSelected: bass == nil, namespace: highlight, highlightID: "bass") {
+                        withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) { bass = nil }
+                    }
+                    ForEach(tones, id: \.1) { interval, note in
+                        Chip(title: "/\(note.pretty)  \(inversionLabel(interval))", isSelected: bass == note.pitchClass,
+                             namespace: highlight, highlightID: "bass") {
+                            withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) { bass = note.pitchClass }
+                        }
+                    }
+                    Menu {
+                        ForEach(otherNotes, id: \.self) { pc in
+                            Button("/" + pc.spelled(style).pretty) { bass = pc }
+                        }
+                    } label: {
+                        let isSlash = bass.map { !chord.rootPosition.pitchClasses.contains($0) } ?? false
+                        Text(isSlash ? "Slash /\(chord.bass?.pretty ?? "")" : "Other bass…")
+                    }
+                    .menuStyle(.button)
+                    .buttonStyle(.plain)
+                    .fixedSize()
+                    .padding(.horizontal, 10)
+                    .frame(minHeight: 34)
+                    .background(RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(bass.map { !chord.rootPosition.pitchClasses.contains($0) } ?? false ? Theme.accent.opacity(0.15) : Theme.control))
+                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.panelStroke))
+                }
+                .padding(.vertical, 2)
+            }
+        }
+    }
+}
