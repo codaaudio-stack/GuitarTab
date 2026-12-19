@@ -9,6 +9,8 @@ struct LegendPanel: View {
     let tuning: Tuning
     let style: NoteLabelStyle
 
+    static let width: CGFloat = 260
+
     @AppStorage("legendExpanded") private var expanded = true
     @Environment(AppSettings.self) private var settings
 
@@ -39,6 +41,22 @@ struct LegendPanel: View {
             .buttonStyle(.plain)
 
             if expanded {
+                // Fits its column: shown whole when there's room, scrolls when there isn't.
+                ViewThatFits(in: .vertical) {
+                    details
+                    ScrollView(.vertical) { details.padding(.trailing, 8) }
+                }
+                .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+        }
+        .padding(12)
+        .frame(width: Self.width)
+        .glassPanel(cornerRadius: 14)
+        .animation(.easeInOut(duration: 0.2), value: style)
+        .animation(.easeInOut(duration: 0.2), value: chord.id)
+    }
+
+    private var details: some View {
                 VStack(alignment: .leading, spacing: 10) {
                     dotKey
                     Divider().overlay(Theme.panelStroke)
@@ -52,14 +70,6 @@ struct LegendPanel: View {
                         voicingSummary(voicing)
                     }
                 }
-                .transition(.opacity.combined(with: .move(edge: .top)))
-            }
-        }
-        .padding(12)
-        .frame(width: 250)
-        .glassPanel(cornerRadius: 14)
-        .animation(.easeInOut(duration: 0.2), value: style)
-        .animation(.easeInOut(duration: 0.2), value: chord.id)
     }
 
     // MARK: Sections

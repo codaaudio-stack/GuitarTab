@@ -30,8 +30,10 @@ struct ChordBrowserView: View {
 
     var body: some View {
         VStack(spacing: 18) {
+            // The key sits in its own column beside the chord, sized to the chord column,
+            // so switching Fingers / Intervals / Notes never moves or resizes the fretboard.
             HStack(alignment: .top, spacing: 16) {
-                VStack(alignment: .leading, spacing: 18) {
+                VStack(alignment: .leading, spacing: 16) {
                     ChordHeader(chord: chord)
                     HStack(spacing: 12) {
                         Picker("View", selection: $displayMode) {
@@ -48,19 +50,22 @@ struct ChordBrowserView: View {
                         .frame(width: 240)
                         Spacer(minLength: 0)
                     }
+
+                    display
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 260)
+                        .padding(18)
+                        .glassPanel(cornerRadius: 22)
+
+                    VoicingStrip(voicings: voicings, selected: $selected)
                 }
-                Spacer(minLength: 0)
+                Color.clear.frame(width: LegendPanel.width)
+            }
+            .overlay(alignment: .topTrailing) {
                 LegendPanel(chord: chord, voicing: voicing, tuning: settings.tuning, style: settings.labelStyle)
+                    .frame(maxHeight: .infinity, alignment: .top)
             }
             .padding(.top, 8)
-
-            display
-                .frame(maxWidth: .infinity)
-                .frame(minHeight: 220, maxHeight: 300)
-                .padding(18)
-                .glassPanel(cornerRadius: 22)
-
-            VoicingStrip(voicings: voicings, selected: $selected)
 
             VStack(spacing: 12) {
                 RootPicker(root: $root, style: settings.accidentalStyle, namespace: rootHighlight)

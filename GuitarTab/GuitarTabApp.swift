@@ -10,7 +10,7 @@ struct GuitarTabApp: App {
         WindowGroup {
             RootView()
                 .environment(settings)
-                .frame(minWidth: 1100, minHeight: 840)
+                .frame(minWidth: 1180, minHeight: 880)
                 .onChange(of: settings.appearance, initial: true) { _, mode in
                     // Setting the app's appearance switches every window, including Settings.
                     switch mode {
