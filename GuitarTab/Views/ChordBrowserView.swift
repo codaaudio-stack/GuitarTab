@@ -71,9 +71,8 @@ struct ChordBrowserView: View {
                 BassPicker(chord: chord, bass: $bass, style: settings.accidentalStyle)
             }
             .padding(16)
+            .frame(maxHeight: .infinity, alignment: .top)
             .glassPanel(cornerRadius: 22)
-
-            Spacer(minLength: 0)
         }
         .padding(.horizontal, 28)
         .padding(.bottom, 20)
@@ -375,7 +374,8 @@ struct TypePicker: View {
                 .padding(.vertical, 2)
                 .padding(.trailing, 6)
             }
-            .frame(height: 190)
+            // Fill whatever height the window leaves, so less scrolling is needed.
+            .frame(minHeight: 150, maxHeight: .infinity)
             .onAppear { proxy.scrollTo(chordType.category, anchor: .top) }
         }
     }
