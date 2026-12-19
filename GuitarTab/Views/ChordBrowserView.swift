@@ -15,8 +15,6 @@ struct ChordBrowserView: View {
     /// Lowest note when it isn't the root (inversions and slash chords).
     @State private var bass: PitchClass? = nil
     @State private var chordType = ChordType.named("m")
-    @State private var showAllTypes = false
-    @State private var category: ChordCategory = .triad
     @State private var displayMode: ChordDisplayMode = .fretboard
     @State private var voicings: [Voicing] = []
     @State private var selected = 0
@@ -66,7 +64,7 @@ struct ChordBrowserView: View {
 
             VStack(spacing: 12) {
                 RootPicker(root: $root, style: settings.accidentalStyle, namespace: rootHighlight)
-                TypePicker(chordType: $chordType, showAll: $showAllTypes, category: $category, namespace: typeHighlight)
+                TypePicker(chordType: $chordType, namespace: typeHighlight)
                 BassPicker(chord: chord, bass: $bass, style: settings.accidentalStyle)
             }
             .padding(16)
@@ -295,61 +293,46 @@ struct RootPicker: View {
     }
 }
 
+/// Every chord type, always visible, grouped by family.
 struct TypePicker: View {
     @Binding var chordType: ChordType
-    @Binding var showAll: Bool
-    @Binding var category: ChordCategory
     let namespace: Namespace.ID
 
-    private var types: [ChordType] {
-        showAll ? ChordType.all.filter { $0.category == category } : ChordType.popular
-    }
+    private let columns = [GridItem(.adaptive(minimum: 70), spacing: 4, alignment: .leading)]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 10) {
-                Picker("", selection: $showAll) {
-                    Text("Popular").tag(false)
-                    Text("All \(ChordType.all.count)").tag(true)
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .frame(width: 180)
-
-                if showAll {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 4) {
-                            ForEach(ChordCategory.allCases, id: \.self) { cat in
-                                Button(cat.rawValue) {
-                                    withAnimation(.easeInOut(duration: 0.2)) { category = cat }
+        ScrollViewReader { proxy in
+            ScrollView(.vertical) {
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(ChordCategory.allCases, id: \.self) { category in
+                        let types = ChordType.all.filter { $0.category == category }
+                        if !types.isEmpty {
+                            HStack(alignment: .top, spacing: 10) {
+                                Text(category.rawValue.uppercased())
+                                    .font(.system(size: 9.5, weight: .bold))
+                                    .tracking(0.6)
+                                    .foregroundStyle(Theme.textSecondary)
+                                    .frame(width: 92, alignment: .leading)
+                                    .padding(.top, 11)
+                                LazyVGrid(columns: columns, alignment: .leading, spacing: 4) {
+                                    ForEach(types) { type in
+                                        Chip(title: type.symbol.isEmpty ? "Major" : type.symbol, isSelected: type == chordType,
+                                             namespace: namespace, highlightID: "type", minWidth: 66) {
+                                            withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) { chordType = type }
+                                        }
+                                        .help("\(type.name) · \(type.tier.label)")
+                                    }
                                 }
-                                .buttonStyle(.plain)
-                                .font(.system(size: 12, weight: cat == category ? .bold : .medium))
-                                .foregroundStyle(cat == category ? Theme.accent : Theme.textSecondary)
-                                .padding(.horizontal, 8)
                             }
+                            .id(category)
                         }
-                    }
-                    .transition(.opacity.combined(with: .move(edge: .leading)))
-                }
-            }
-
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 4) {
-                    ForEach(types) { type in
-                        Chip(title: type.symbol.isEmpty ? "Major" : type.symbol, isSelected: type == chordType,
-                             namespace: namespace, highlightID: "type", minWidth: 52) {
-                            withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) { chordType = type }
-                        }
-                        .help(type.name)
                     }
                 }
                 .padding(.vertical, 2)
+                .padding(.trailing, 6)
             }
-        }
-        .animation(.easeInOut(duration: 0.2), value: showAll)
-        .onChange(of: showAll) { _, all in
-            if all { category = chordType.category }
+            .frame(height: 190)
+            .onAppear { proxy.scrollTo(chordType.category, anchor: .top) }
         }
     }
 }
