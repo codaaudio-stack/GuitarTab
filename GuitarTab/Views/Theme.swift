@@ -34,6 +34,55 @@ extension NSColor {
     }
 }
 
+/// Which wood the fretboard is drawn in. Independent of the app's light or dark appearance.
+enum FretboardShade: String, CaseIterable, Identifiable {
+    case light, dark
+    var id: String { rawValue }
+    var title: String { self == .light ? "Light (maple)" : "Dark (espresso)" }
+    var palette: FretboardPalette { self == .light ? .maple : .espresso }
+}
+
+extension Color {
+    init(hex: UInt32) { self.init(nsColor: NSColor(hex: hex)) }
+}
+
+/// Fretboard colors and the Forest finger colors that sit on it.
+struct FretboardPalette: Hashable {
+    let fill: Color
+    let grain: Color
+    let inlay: Color
+    let fret: Color
+    let nut: Color
+    let string: Color
+    let muted: Color
+    /// Finger 1 (index) to 4 (pinky): pine, mint, bark, amber.
+    let fingers: [Color]
+    let fingerText: [Color]
+    let barre: Color
+    let barreOpacity: Double
+    let rootRing: Color
+    let dotStroke: Color
+
+    static let maple = FretboardPalette(
+        fill: Color(hex: 0xF3E4C3), grain: Color(hex: 0xDCC59A), inlay: Color(hex: 0x2A2520),
+        fret: Color(hex: 0x8F959E), nut: Color(hex: 0xFBF6EA), string: Color(hex: 0x6E675C),
+        muted: Color(hex: 0x5E5348),
+        fingers: [Color(hex: 0x2D6A4F), Color(hex: 0x74C69D), Color(hex: 0x8B5E34), Color(hex: 0xDDA15E)],
+        fingerText: [.white, Color(hex: 0x111111), .white, Color(hex: 0x111111)],
+        barre: Color(hex: 0x2D6A4F), barreOpacity: 0.45,
+        rootRing: Color(hex: 0x16181D), dotStroke: Color.black.opacity(0.35))
+
+    /// On dark wood the pine and bark are lightened so they don't sink into the board.
+    static let espresso = FretboardPalette(
+        fill: Color(hex: 0x33201A), grain: Color(hex: 0x1C110C), inlay: Color(hex: 0xEDE6D6),
+        fret: Color(hex: 0xBFC3C9), nut: Color(hex: 0xF1EAD8), string: Color(hex: 0xDCD7CC),
+        muted: Color(hex: 0xDCD7CC),
+        fingers: [Color(hex: 0x52B788), Color(hex: 0x74C69D), Color(hex: 0xC48A55), Color(hex: 0xDDA15E)],
+        fingerText: [Color(hex: 0x111111), Color(hex: 0x111111), Color(hex: 0x111111), Color(hex: 0x111111)],
+        barre: Color(hex: 0x74C69D), barreOpacity: 0.5,
+        rootRing: Color(hex: 0xF1EAD8), dotStroke: Color.white.opacity(0.35))
+}
+
 /// Frost Glass: cool neutral surfaces, one blue accent, and a color per chord step.
 enum Theme {
     // Surfaces

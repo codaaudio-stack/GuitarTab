@@ -66,7 +66,7 @@ struct ChordDiagramView: View {
                 ForEach(voicing.barres) { barre in
                     let x1 = column(barre.fromString), x2 = column(barre.toString)
                     Capsule()
-                        .fill(Theme.accent.opacity(0.22))
+                        .fill((labelStyle == .fingers ? FretboardPalette.maple.fingers[max(0, min(3, barre.finger - 1))] : Theme.accent).opacity(0.35))
                         .frame(width: abs(x2 - x1) + dot * 0.7, height: dot * 0.7)
                         .position(x: (x1 + x2) / 2, y: rowCenter(barre.fret))
                 }
@@ -106,7 +106,8 @@ struct ChordDiagramView: View {
         let pitch = tuning.pitchClass(string: string, fret: fret)
         return FretMarker(string: string, fret: fret,
                           label: ChordMarkers.label(string: string, fret: fret, voicing: voicing, chord: chord, tuning: tuning, style: labelStyle),
-                          degree: chord.interval(of: pitch)?.degree ?? 1)
+                          degree: chord.interval(of: pitch)?.degree ?? 1,
+                          finger: labelStyle == .fingers ? voicing.fingers[string] : nil)
     }
 }
 
@@ -132,6 +133,7 @@ enum ChordMarkers {
             return FretMarker(string: string, fret: fret,
                               label: label(string: string, fret: fret, voicing: voicing, chord: chord, tuning: tuning, style: style),
                               degree: chord.interval(of: pitch)?.degree ?? 1,
+                              finger: style == .fingers && fret > 0 ? voicing.fingers[string] : nil,
                               isOpen: fret == 0)
         }
     }

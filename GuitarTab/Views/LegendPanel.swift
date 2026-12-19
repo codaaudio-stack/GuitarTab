@@ -10,6 +10,7 @@ struct LegendPanel: View {
     let style: NoteLabelStyle
 
     @AppStorage("legendExpanded") private var expanded = true
+    @Environment(AppSettings.self) private var settings
 
     /// Pitch classes that sound in the current voicing.
     private var sounding: Set<PitchClass> {
@@ -71,7 +72,7 @@ struct LegendPanel: View {
             KeyRow(symbol: AnyView(Image(systemName: "xmark").font(.system(size: 9, weight: .heavy)).foregroundStyle(Theme.muted)),
                    text: "Don't play")
             if style == .fingers {
-                KeyRow(symbol: AnyView(Capsule().fill(Theme.accent.opacity(0.3)).frame(width: 7, height: 16)),
+                KeyRow(symbol: AnyView(Capsule().fill(settings.fretboardShade.palette.barre.opacity(0.6)).frame(width: 7, height: 16)),
                        text: "Barre")
             }
         }
@@ -81,12 +82,12 @@ struct LegendPanel: View {
         let fingers = [("1", "Index"), ("2", "Middle"), ("3", "Ring"), ("4", "Pinky")]
         let columns = [GridItem(.flexible(), alignment: .leading), GridItem(.flexible(), alignment: .leading)]
         return VStack(alignment: .leading, spacing: 7) {
-            Text("Numbers are fretting fingers")
+            Text("Dot colors and numbers show the finger")
                 .font(.system(size: 10.5))
                 .foregroundStyle(Theme.textTertiary)
             LazyVGrid(columns: columns, alignment: .leading, spacing: 7) {
                 ForEach(fingers, id: \.0) { number, name in
-                    KeyRow(symbol: AnyView(FingerBadge(text: number)), text: name)
+                    KeyRow(symbol: AnyView(FingerBadge(text: number, palette: settings.fretboardShade.palette)), text: name)
                 }
             }
         }
@@ -104,7 +105,7 @@ struct LegendPanel: View {
 
     private var toneCaption: String {
         switch style {
-        case .fingers: return "Colors show each step of the chord"
+        case .fingers: return "The notes in this chord"
         case .intervals: return "Numbers are steps from the root"
         case .notes: return "Letters are the note names"
         }
@@ -122,7 +123,7 @@ struct LegendPanel: View {
                 let present = sounding.isEmpty || sounding.contains(note.pitchClass)
                 HStack(spacing: 8) {
                     NumberBadge(text: style == .notes ? note.pretty : interval.description,
-                                degree: interval.degree)
+                                degree: interval.degree, neutral: style == .fingers)
                     Text(chord.bass == note && chord.rootPosition.interval(of: note.pitchClass) == nil
                          ? "Bass · " + interval.fullName : interval.fullName)
                         .font(.system(size: 11.5, weight: .medium))
@@ -183,23 +184,27 @@ private struct SwatchDot: View {
 private struct NumberBadge: View {
     let text: String
     var degree = 1
+    var neutral = false
     var body: some View {
         Text(text)
             .font(.system(size: 10.5, weight: .bold))
-            .foregroundStyle(Theme.dotText)
+            .foregroundStyle(neutral ? Theme.textPrimary : Theme.dotText)
             .frame(minWidth: 20, minHeight: 20)
             .padding(.horizontal, text.count > 2 ? 3 : 0)
-            .background(Capsule().fill(Theme.degreeColor(degree)))
+            .background(Capsule().fill(neutral ? Theme.control : Theme.degreeColor(degree)))
+            .overlay(Capsule().strokeBorder(neutral ? Theme.panelStroke : .clear))
     }
 }
 
 private struct FingerBadge: View {
     let text: String
+    let palette: FretboardPalette
     var body: some View {
+        let index = max(0, min(3, (Int(text) ?? 1) - 1))
         Text(text)
             .font(.system(size: 10.5, weight: .bold))
-            .foregroundStyle(Theme.textPrimary)
+            .foregroundStyle(palette.fingerText[index])
             .frame(width: 20, height: 20)
-            .background(Circle().strokeBorder(Theme.panelStroke, lineWidth: 1.5))
+            .background(Circle().fill(palette.fingers[index]))
     }
 }

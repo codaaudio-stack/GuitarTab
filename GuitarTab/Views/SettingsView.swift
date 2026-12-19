@@ -22,6 +22,10 @@ struct SettingsView: View {
                         ForEach(AppearanceMode.allCases) { Text($0.title).tag($0) }
                     }
                     .pickerStyle(.segmented)
+                    Picker("Fretboard", selection: $settings.fretboardShade) {
+                        ForEach(FretboardShade.allCases) { Text($0.title).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
                     Picker("Note names", selection: $settings.accidentalStyle) {
                         Text("Sharps (C♯)").tag(AccidentalStyle.sharps)
                         Text("Flats (D♭)").tag(AccidentalStyle.flats)

@@ -10,6 +10,8 @@ struct FretMarker: Identifiable, Hashable {
     let label: String
     /// Chord or scale degree (1 = root, 3 = third ...). Sets the dot's color.
     var degree: Int = 1
+    /// Fretting finger (1-4). When set, the dot uses the Forest finger color instead of the step color.
+    var finger: Int? = nil
     var isOpen = false
     var state: Status = .idle
 
@@ -64,6 +66,7 @@ struct FretboardLayout {
 
 /// Horizontal fretboard with chord or scale notes on it.
 struct FretboardView: View {
+    @Environment(AppSettings.self) private var settings
     let tuning: Tuning
     var fretCount: Int = 17
     var markers: [FretMarker]
@@ -74,11 +77,12 @@ struct FretboardView: View {
     var highlightRange: ClosedRange<Int>? = nil
 
     var body: some View {
+        let palette = settings.fretboardShade.palette
         GeometryReader { geo in
             let layout = FretboardLayout(size: geo.size, strings: tuning.stringCount, frets: fretCount, leftHanded: leftHanded)
             let dot = min(layout.stringSpacing * 0.78, 30)
             ZStack(alignment: .topLeading) {
-                Canvas { context, _ in draw(in: &context, layout: layout) }
+                Canvas { context, _ in draw(in: &context, layout: layout, palette: palette) }
 
                 // String names and muted strings
                 ForEach(0..<tuning.stringCount, id: \.self) { s in
@@ -108,7 +112,7 @@ struct FretboardView: View {
                     let top = layout.stringY(barre.toString)
                     let bottom = layout.stringY(barre.fromString)
                     Capsule()
-                        .fill(Theme.accent.opacity(0.22))
+                        .fill(palette.barre.opacity(palette.barreOpacity))
                         .frame(width: dot * 0.62, height: bottom - top + dot * 0.62)
                         .position(x: layout.noteX(barre.fret), y: (top + bottom) / 2)
                         .transition(.opacity)
@@ -116,7 +120,7 @@ struct FretboardView: View {
 
                 // Notes
                 ForEach(markers) { marker in
-                    NoteDot(marker: marker, diameter: dot)
+                    NoteDot(marker: marker, diameter: dot, palette: palette)
                         .position(layout.point(string: marker.string, fret: marker.fret))
                         .transition(.scale(scale: 0.3).combined(with: .opacity))
                 }
@@ -125,15 +129,36 @@ struct FretboardView: View {
             .animation(.spring(response: 0.38, dampingFraction: 0.78), value: barres)
             .animation(.easeInOut(duration: 0.25), value: mutedStrings)
             .animation(.easeInOut(duration: 0.35), value: leftHanded)
+            .animation(.easeInOut(duration: 0.3), value: settings.fretboardShade)
         }
     }
 
-    private func draw(in context: inout GraphicsContext, layout: FretboardLayout) {
+    private func draw(in context: inout GraphicsContext, layout: FretboardLayout, palette: FretboardPalette) {
         let board = layout.board
         let boardRect = CGRect(x: min(layout.wireX(0), layout.wireX(fretCount)), y: board.minY,
                                width: abs(layout.wireX(fretCount) - layout.wireX(0)), height: board.height)
         let boardPath = Path(roundedRect: boardRect, cornerRadius: 6)
-        context.fill(boardPath, with: .color(Theme.boardFill))
+        context.fill(boardPath, with: .color(palette.fill))
+
+        // Wood grain: soft wavy lines along the neck, the same every time.
+        var seed: UInt64 = 0x9E3779B97F4A7C15
+        func random() -> CGFloat {
+            seed = seed &* 6364136223846793005 &+ 1442695040888963407
+            return CGFloat((seed >> 33) % 10_000) / 10_000
+        }
+        context.drawLayer { grainContext in
+            grainContext.clip(to: boardPath)
+            for _ in 0..<26 {
+                let y = boardRect.minY + random() * boardRect.height
+                var grain = Path()
+                grain.move(to: CGPoint(x: boardRect.minX, y: y))
+                grain.addCurve(to: CGPoint(x: boardRect.maxX, y: y + (random() - 0.5) * 4),
+                               control1: CGPoint(x: boardRect.minX + boardRect.width * 0.3, y: y + (random() - 0.5) * 6),
+                               control2: CGPoint(x: boardRect.minX + boardRect.width * 0.65, y: y + (random() - 0.5) * 6))
+                grainContext.stroke(grain, with: .color(palette.grain.opacity(0.15 + Double(random()) * 0.3)),
+                                    lineWidth: 0.8 + random() * 1.4)
+            }
+        }
         context.stroke(boardPath, with: .color(Theme.panelStroke), lineWidth: 1)
 
         // Selected range tint
@@ -149,12 +174,12 @@ struct FretboardView: View {
         let inlayRadius = min(layout.stringSpacing * 0.18, 6)
         for f in singles where f <= fretCount {
             let c = CGPoint(x: layout.noteX(f), y: board.midY)
-            context.fill(Path(ellipseIn: CGRect(x: c.x - inlayRadius, y: c.y - inlayRadius, width: inlayRadius * 2, height: inlayRadius * 2)), with: .color(Theme.inlay))
+            context.fill(Path(ellipseIn: CGRect(x: c.x - inlayRadius, y: c.y - inlayRadius, width: inlayRadius * 2, height: inlayRadius * 2)), with: .color(palette.inlay))
         }
         for f in [12, 24] where f <= fretCount {
             for dy in [-layout.stringSpacing, layout.stringSpacing] {
                 let c = CGPoint(x: layout.noteX(f), y: board.midY + dy)
-                context.fill(Path(ellipseIn: CGRect(x: c.x - inlayRadius, y: c.y - inlayRadius, width: inlayRadius * 2, height: inlayRadius * 2)), with: .color(Theme.inlay))
+                context.fill(Path(ellipseIn: CGRect(x: c.x - inlayRadius, y: c.y - inlayRadius, width: inlayRadius * 2, height: inlayRadius * 2)), with: .color(palette.inlay))
             }
         }
 
@@ -164,13 +189,14 @@ struct FretboardView: View {
             var wire = Path()
             wire.move(to: CGPoint(x: x, y: board.minY))
             wire.addLine(to: CGPoint(x: x, y: board.maxY))
-            context.stroke(wire, with: .color(Theme.fretWire), lineWidth: 2)
+            context.stroke(wire, with: .color(palette.fret), lineWidth: 2)
         }
 
         // Nut
         let nutX = layout.wireX(0)
         let nutRect = CGRect(x: nutX - 3, y: board.minY, width: 6, height: board.height)
-        context.fill(Path(roundedRect: nutRect, cornerRadius: 2), with: .color(Theme.nut))
+        context.fill(Path(roundedRect: nutRect, cornerRadius: 2), with: .color(palette.nut))
+        context.stroke(Path(roundedRect: nutRect, cornerRadius: 2), with: .color(Color.black.opacity(0.15)), lineWidth: 0.5)
 
         // Strings: thicker for lower strings
         for s in 0..<tuning.stringCount {
@@ -179,7 +205,7 @@ struct FretboardView: View {
             var line = Path()
             line.move(to: CGPoint(x: min(nutX, layout.wireX(fretCount)), y: y))
             line.addLine(to: CGPoint(x: max(nutX, layout.wireX(fretCount)), y: y))
-            context.stroke(line, with: .color(Theme.string.opacity(0.85)), lineWidth: thickness)
+            context.stroke(line, with: .color(palette.string.opacity(0.85)), lineWidth: thickness)
         }
     }
 }
@@ -188,23 +214,30 @@ struct FretboardView: View {
 struct NoteDot: View {
     let marker: FretMarker
     let diameter: CGFloat
+    var palette: FretboardPalette = .maple
 
-    private var color: Color { Theme.degreeColor(marker.degree) }
+    private var color: Color {
+        if let finger = marker.finger, (1...4).contains(finger) { return palette.fingers[finger - 1] }
+        return Theme.degreeColor(marker.degree)
+    }
+
+    private var textColor: Color {
+        if let finger = marker.finger, (1...4).contains(finger) { return palette.fingerText[finger - 1] }
+        return Theme.dotText
+    }
 
     var body: some View {
         ZStack {
             if marker.isOpen {
                 Circle().strokeBorder(color, lineWidth: 2)
-                    .background(Circle().fill(Theme.boardFill))
+                    .background(Circle().fill(palette.fill))
             } else {
                 Circle().fill(color)
-                if marker.isRoot {
-                    Circle().strokeBorder(Theme.nut, lineWidth: 2)
-                }
+                Circle().strokeBorder(marker.isRoot ? palette.rootRing : palette.dotStroke, lineWidth: marker.isRoot ? 2 : 1)
             }
             Text(marker.label)
                 .font(.system(size: diameter * 0.42, weight: .bold))
-                .foregroundStyle(marker.isOpen ? color : Theme.dotText)
+                .foregroundStyle(marker.isOpen ? color : textColor)
                 .minimumScaleFactor(0.5)
                 .lineLimit(1)
                 .padding(2)

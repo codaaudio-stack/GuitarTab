@@ -28,6 +28,7 @@ final class AppSettings {
     /// Play chords and scales back as sound. Off by default.
     var playbackEnabled: Bool { didSet { defaults.set(playbackEnabled, forKey: Keys.playback) } }
     var appearance: AppearanceMode { didSet { defaults.set(appearance.rawValue, forKey: Keys.appearance) } }
+    var fretboardShade: FretboardShade { didSet { defaults.set(fretboardShade.rawValue, forKey: Keys.fretboardShade) } }
 
     var tuning: Tuning { Tuning.preset(id: tuningID) ?? .standard }
 
@@ -41,6 +42,7 @@ final class AppSettings {
         fretCount = savedFrets == 0 ? 17 : savedFrets
         playbackEnabled = defaults.bool(forKey: Keys.playback)
         appearance = AppearanceMode(rawValue: defaults.string(forKey: Keys.appearance) ?? "") ?? .system
+        fretboardShade = FretboardShade(rawValue: defaults.string(forKey: Keys.fretboardShade) ?? "") ?? .light
     }
 
     private enum Keys {
@@ -51,5 +53,6 @@ final class AppSettings {
         static let fretCount = "fretCount"
         static let playback = "playbackEnabled"
         static let appearance = "appearance"
+        static let fretboardShade = "fretboardShade"
     }
 }
