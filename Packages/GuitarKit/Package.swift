@@ -7,8 +7,11 @@ let package = Package(
     products: [
         .library(name: "GuitarKit", targets: ["GuitarKit"]),
     ],
+    dependencies: [
+        .package(url: "https://github.com/apple/swift-atomics.git", from: "1.2.0"),
+    ],
     targets: [
-        .target(name: "GuitarKit"),
+        .target(name: "GuitarKit", dependencies: [.product(name: "Atomics", package: "swift-atomics")]),
         .testTarget(name: "GuitarKitTests", dependencies: ["GuitarKit"]),
     ]
 )
