@@ -142,6 +142,19 @@ public extension ChordType {
         ChordType("7b5#9", "Dominant 7th flat 5 sharp 9", symbols: ["7b5#9"], "1 3 b5 b7 #9", tier: .exotic, .altered),
         ChordType("7sus4b9", "Dominant 7th suspended 4th flat 9", symbols: ["7sus4b9", "phryg"], "1 4 5 b7 b9", optional: [5], tier: .exotic, .altered),
         ChordType("7b9#9", "Dominant 7th flat 9 sharp 9", symbols: ["7b9#9"], "1 3 b7 b9 #9", tier: .exotic, .altered),
+        ChordType("9#5", "Dominant 9th sharp 5", symbols: ["9#5", "aug9", "+9"], "1 3 #5 b7 9", tier: .exotic, .altered),
+        ChordType("9b5", "Dominant 9th flat 5", symbols: ["9b5"], "1 3 b5 b7 9", tier: .exotic, .altered),
+        ChordType("7#9#11", "Dominant 7th sharp 9 sharp 11", symbols: ["7#9#11"], "1 3 5 b7 #9 #11", optional: [5], tier: .exotic, .altered),
+        ChordType("13b5", "Dominant 13th flat 5", symbols: ["13b5"], "1 3 b5 b7 13", tier: .exotic, .altered),
+        ChordType("maj9#5", "Augmented major 9th", symbols: ["maj9#5", "+M9"], "1 3 #5 7 9", tier: .exotic, .ninth),
+        ChordType("m11b5", "Half-diminished 11th", symbols: ["m11b5", "ø11"], "1 b3 b5 b7 11", tier: .exotic, .eleventh),
+        ChordType("7add11", "Dominant 7th added 11th", symbols: ["7add11", "7(11)"], "1 3 5 b7 11", optional: [5], tier: .exotic, .eleventh),
+        ChordType("m7#5", "Minor 7th sharp 5", symbols: ["m7#5", "m7+5"], "1 b3 #5 b7", tier: .exotic, .seventh),
+        ChordType("maj7sus4", "Major 7th suspended 4th", symbols: ["maj7sus4"], "1 4 5 7", optional: [5], tier: .exotic, .suspended),
+        ChordType("augAdd9", "Augmented added 9th", symbols: ["aug(add9)", "+add9"], "1 3 #5 9", tier: .exotic, .added),
+        ChordType("mb6", "Minor flat 6th", symbols: ["m(b6)", "mb6"], "1 b3 5 b6", tier: .exotic, .sixth),
+        ChordType("quartal", "Quartal (stacked 4ths)", symbols: ["quartal", "4ths"], "1 4 b7", tier: .advanced, .suspended),
+        ChordType("quartal4", "Quartal, four notes", symbols: ["quartal4", "4ths×4"], "1 4 b7 b10", tier: .exotic, .suspended),
     ]
 
     static let byID: [String: ChordType] = Dictionary(uniqueKeysWithValues: all.map { ($0.id, $0) })
@@ -155,20 +168,57 @@ public extension ChordType {
 public struct Chord: Hashable, Codable, Sendable, Identifiable, CustomStringConvertible {
     public let root: SpelledNote
     public let type: ChordType
+    /// The lowest note when it isn't the root: an inversion (C/E) or a slash chord (C/D).
+    public let bass: SpelledNote?
 
-    public init(root: SpelledNote, type: ChordType) {
+    public init(root: SpelledNote, type: ChordType, bass: SpelledNote? = nil) {
         self.root = root
         self.type = type
+        self.bass = (bass?.pitchClass == root.pitchClass) ? nil : bass
     }
 
     public init(root: PitchClass, type: ChordType, style: AccidentalStyle = .sharps) {
         self.init(root: root.spelled(style), type: type)
     }
 
-    public var id: String { root.description + "|" + type.id }
+    /// The same chord with a different bass note. Chord tones keep their spelling (E in C/E).
+    public func withBass(_ pitch: PitchClass?, style: AccidentalStyle = .sharps) -> Chord {
+        guard let pitch, pitch != root.pitchClass else { return Chord(root: root, type: type) }
+        let spelled = notes.first { $0.pitchClass == pitch } ?? pitch.spelled(style)
+        return Chord(root: root, type: type, bass: spelled)
+    }
 
-    /// Chord name, for example "C#m7b5".
-    public var symbol: String { root.description + type.symbol }
+    public var id: String { root.description + "|" + type.id + "|" + (bass?.description ?? "") }
+
+    /// The pitch that must be the lowest note.
+    public var bassPitch: PitchClass { bass?.pitchClass ?? root.pitchClass }
+
+    /// The chord without its slash bass.
+    public var rootPosition: Chord { Chord(root: root, type: type) }
+
+    /// The bass note as a step above the root, such as 3 in C/E or 2 in C/D.
+    public var bassInterval: Interval? {
+        guard let bass else { return nil }
+        if let tone = interval(of: bass.pitchClass, includeBass: false) { return tone }
+        let steps = ((bass.letter.rawValue - root.letter.rawValue) % 7 + 7) % 7
+        return Interval(degree: steps + 1, semitones: bass.pitchClass.semitones(above: root.pitchClass))
+    }
+
+    /// "1st inversion", "2nd inversion", "3rd inversion" or nil for other slash basses.
+    public var inversionName: String? {
+        guard let interval = bassInterval, type.intervals.contains(interval) else { return nil }
+        switch (interval.degree - 1) % 7 + 1 {
+        case 3: return "1st inversion"
+        case 5: return "2nd inversion"
+        case 7: return "3rd inversion"
+        default: return nil
+        }
+    }
+
+    private var slash: String { bass.map { "/" + $0.description } ?? "" }
+
+    /// Chord name, for example "C#m7b5" or "C/E".
+    public var symbol: String { root.description + type.symbol + slash }
 
     /// Chord name with real accidentals, for example "C♯m7♭5".
     public var prettySymbol: String {
@@ -177,25 +227,42 @@ public struct Chord: Hashable, Codable, Sendable, Identifiable, CustomStringConv
             .replacingOccurrences(of: "#", with: "♯")
             .replacingOccurrences(of: "b", with: "♭")
             .replacingOccurrences(of: "♭♭", with: "𝄫")
-        return rootText + suffix
+        return rootText + suffix + (bass.map { "/" + $0.pretty } ?? "")
     }
 
-    /// "C# Minor", the title shown above the fretboard.
-    public var displayName: String { root.pretty + " " + type.name }
+    /// "C# Minor", the title shown above the fretboard. "C Major over E" for a slash chord.
+    public var displayName: String {
+        let base = root.pretty + " " + type.name
+        guard let bass else { return base }
+        return base + " over " + bass.pretty
+    }
 
     /// Correctly spelled chord tones, for example C# E G#.
     public var notes: [SpelledNote] { type.intervals.map { root.adding($0) } }
 
-    public var pitchClasses: Set<PitchClass> { Set(notes.map(\.pitchClass)) }
+    /// Every note that may sound, including a slash bass.
+    public var pitchClasses: Set<PitchClass> { Set(notes.map(\.pitchClass)).union([bassPitch]) }
 
     public var requiredPitchClasses: Set<PitchClass> {
-        Set(type.requiredIntervals.map { root.pitchClass + $0.semitones })
+        Set(type.requiredIntervals.map { root.pitchClass + $0.semitones }).union([bassPitch])
     }
 
     public var description: String { symbol }
 
     /// The interval label ("1", "b3", "5" ...) of a pitch class in this chord, if it belongs.
     public func interval(of pitch: PitchClass) -> Interval? {
-        type.intervals.first { (root.pitchClass + $0.semitones) == pitch }
+        interval(of: pitch, includeBass: true)
+    }
+
+    func interval(of pitch: PitchClass, includeBass: Bool) -> Interval? {
+        if let tone = type.intervals.first(where: { (root.pitchClass + $0.semitones) == pitch }) { return tone }
+        if includeBass, let bass, bass.pitchClass == pitch { return bassInterval }
+        return nil
+    }
+
+    /// Spelled name of a pitch in this chord, falling back to a plain name.
+    public func spelledNote(for pitch: PitchClass, style: AccidentalStyle = .sharps) -> SpelledNote {
+        if let bass, bass.pitchClass == pitch { return bass }
+        return notes.first { $0.pitchClass == pitch } ?? pitch.spelled(style)
     }
 }

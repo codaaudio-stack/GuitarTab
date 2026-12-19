@@ -121,7 +121,7 @@ enum ChordMarkers {
         case .intervals:
             return chord.interval(of: pitch)?.description ?? ""
         case .notes:
-            return chord.notes.first { $0.pitchClass == pitch }?.pretty ?? pitch.name()
+            return chord.spelledNote(for: pitch).pretty
         }
     }
 

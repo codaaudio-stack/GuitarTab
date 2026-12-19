@@ -92,11 +92,13 @@ final class VoicingTests: XCTestCase {
 
     func testEveryVoicingContainsTheChordAndRootInBass() {
         let tuning = Tuning.standard
+        var missing: [String] = []
+        defer { XCTAssertEqual(missing, [], "no voicings found") }
         for type in ChordType.all {
             for rootValue in [0, 4, 9] {
                 let chord = Chord(root: PitchClass(rootValue), type: type)
                 let voicings = VoicingGenerator.voicings(for: chord, tuning: tuning)
-                XCTAssertFalse(voicings.isEmpty, "no voicing for \(chord.symbol)")
+                if voicings.isEmpty { missing.append(chord.symbol) }
                 for v in voicings {
                     let pcs = Set(v.midiNotes(in: tuning).map(PitchClass.init))
                     XCTAssertTrue(chord.requiredPitchClasses.isSubset(of: pcs), "\(chord.symbol) \(v.shape)")
@@ -106,6 +108,32 @@ final class VoicingTests: XCTestCase {
                 }
             }
         }
+    }
+
+    func testInversionsAndSlashChords() {
+        let c = Chord(root: SpelledNote.parse("C")!, type: .named("maj"))
+        let cOverE = c.withBass(PitchClass(4))
+        XCTAssertEqual(cOverE.symbol, "C/E")
+        XCTAssertEqual(cOverE.inversionName, "1st inversion")
+        XCTAssertEqual(cOverE.displayName, "C Major over E")
+        let shapes = VoicingGenerator.voicings(for: cOverE, tuning: .standard).map(\.shape)
+        XCTAssertTrue(shapes.contains("032010"), "\(shapes)")
+
+        let cOverD = c.withBass(PitchClass(2))
+        XCTAssertNil(cOverD.inversionName)
+        XCTAssertEqual(cOverD.bassInterval?.description, "2")
+        let dVoicings = VoicingGenerator.voicings(for: cOverD, tuning: .standard)
+        XCTAssertFalse(dVoicings.isEmpty)
+        for v in dVoicings {
+            XCTAssertEqual(PitchClass(v.midiNotes(in: .standard).first!), PitchClass(2))
+        }
+
+        let gOverF = Chord(root: SpelledNote.parse("G")!, type: .named("7")).withBass(PitchClass(5))
+        XCTAssertEqual(gOverF.inversionName, "3rd inversion")
+        XCTAssertEqual(gOverF.symbol, "G7/F")
+
+        // A bass equal to the root is just the plain chord.
+        XCTAssertNil(c.withBass(PitchClass(0)).bass)
     }
 
     func testOtherTunings() {

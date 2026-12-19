@@ -12,6 +12,8 @@ struct ChordBrowserView: View {
     @Environment(AppSettings.self) private var settings
 
     @State private var root = PitchClass(1)
+    /// Lowest note when it isn't the root (inversions and slash chords).
+    @State private var bass: PitchClass? = nil
     @State private var chordType = ChordType.named("m")
     @State private var showAllTypes = false
     @State private var category: ChordCategory = .triad
@@ -22,7 +24,9 @@ struct ChordBrowserView: View {
     @Namespace private var rootHighlight
     @Namespace private var typeHighlight
 
-    private var chord: Chord { Chord(root: root, type: chordType, style: settings.accidentalStyle) }
+    private var chord: Chord {
+        Chord(root: root, type: chordType, style: settings.accidentalStyle).withBass(bass, style: settings.accidentalStyle)
+    }
     private var voicing: Voicing? { voicings.indices.contains(selected) ? voicings[selected] : nil }
     private var voicingKey: String { "\(chord.id)|\(settings.tuningID)" }
 
@@ -63,6 +67,7 @@ struct ChordBrowserView: View {
             VStack(spacing: 12) {
                 RootPicker(root: $root, style: settings.accidentalStyle, namespace: rootHighlight)
                 TypePicker(chordType: $chordType, showAll: $showAllTypes, category: $category, namespace: typeHighlight)
+                BassPicker(chord: chord, bass: $bass, style: settings.accidentalStyle)
             }
             .padding(16)
             .glassPanel(cornerRadius: 22)
@@ -72,6 +77,7 @@ struct ChordBrowserView: View {
         .padding(.horizontal, 28)
         .padding(.bottom, 20)
         .task(id: voicingKey) { await loadVoicings() }
+        .onChange(of: root) { _, _ in bass = nil }
         .onKeyPress(.leftArrow) { step(-1); return .handled }
         .onKeyPress(.rightArrow) { step(1); return .handled }
         .focusable()
@@ -136,7 +142,7 @@ struct ChordHeader: View {
                     .foregroundStyle(Theme.textPrimary)
                     .contentTransition(.numericText())
                     .animation(.spring(response: 0.35, dampingFraction: 0.8), value: chord.symbol)
-                Text(chord.displayName)
+                Text(chord.displayName + (chord.inversionName.map { " · " + $0 } ?? ""))
                     .font(.system(size: 15, weight: .medium))
                     .foregroundStyle(Theme.textSecondary)
                 TierBadge(tier: chord.type.tier)
@@ -344,6 +350,72 @@ struct TypePicker: View {
         .animation(.easeInOut(duration: 0.2), value: showAll)
         .onChange(of: showAll) { _, all in
             if all { category = chordType.category }
+        }
+    }
+}
+
+/// Choose the lowest note: the root, another chord tone (an inversion) or any other note (a slash chord).
+struct BassPicker: View {
+    let chord: Chord
+    @Binding var bass: PitchClass?
+    let style: AccidentalStyle
+    @Namespace private var highlight
+
+    private var tones: [(Interval, SpelledNote)] {
+        Array(zip(chord.type.intervals, chord.rootPosition.notes)).filter { $0.0.degree != 1 }
+    }
+
+    private var otherNotes: [PitchClass] {
+        let used = chord.rootPosition.pitchClasses
+        return PitchClass.all.filter { !used.contains($0) }
+    }
+
+    private func inversionLabel(_ interval: Interval) -> String {
+        switch (interval.degree - 1) % 7 + 1 {
+        case 3: return "1st inv"
+        case 5: return "2nd inv"
+        case 7: return "3rd inv"
+        default: return interval.description
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text("BASS")
+                .font(.system(size: 10, weight: .bold))
+                .tracking(0.8)
+                .foregroundStyle(Theme.textSecondary)
+                .frame(width: 40, alignment: .leading)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 4) {
+                    Chip(title: "Root (\(chord.root.pretty))", isSelected: bass == nil, namespace: highlight, highlightID: "bass") {
+                        withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) { bass = nil }
+                    }
+                    ForEach(tones, id: \.1) { interval, note in
+                        Chip(title: "/\(note.pretty)  \(inversionLabel(interval))", isSelected: bass == note.pitchClass,
+                             namespace: highlight, highlightID: "bass") {
+                            withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) { bass = note.pitchClass }
+                        }
+                    }
+                    Menu {
+                        ForEach(otherNotes, id: \.self) { pc in
+                            Button("/" + pc.spelled(style).pretty) { bass = pc }
+                        }
+                    } label: {
+                        let isSlash = bass.map { !chord.rootPosition.pitchClasses.contains($0) } ?? false
+                        Text(isSlash ? "Slash /\(chord.bass?.pretty ?? "")" : "Other bass…")
+                    }
+                    .menuStyle(.button)
+                    .buttonStyle(.plain)
+                    .fixedSize()
+                    .padding(.horizontal, 10)
+                    .frame(minHeight: 34)
+                    .background(RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(bass.map { !chord.rootPosition.pitchClasses.contains($0) } ?? false ? Theme.accent.opacity(0.15) : Theme.control))
+                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.panelStroke))
+                }
+                .padding(.vertical, 2)
+            }
         }
     }
 }

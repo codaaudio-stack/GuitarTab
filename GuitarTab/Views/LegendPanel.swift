@@ -92,6 +92,16 @@ struct LegendPanel: View {
         }
     }
 
+    /// Chord tones, plus a slash bass that isn't one of them.
+    private var toneRows: [(Interval, SpelledNote)] {
+        var rows = Array(zip(chord.type.intervals, chord.notes))
+        if let bass = chord.bass, let interval = chord.bassInterval,
+           !rows.contains(where: { $0.1.pitchClass == bass.pitchClass }) {
+            rows.append((interval, bass))
+        }
+        return rows
+    }
+
     private var toneCaption: String {
         switch style {
         case .fingers: return "Colors show each step of the chord"
@@ -106,13 +116,15 @@ struct LegendPanel: View {
             Text(toneCaption)
                 .font(.system(size: 10.5))
                 .foregroundStyle(Theme.textTertiary)
-            ForEach(Array(chord.type.intervals.enumerated()), id: \.offset) { index, interval in
-                let note = chord.notes[index]
+            ForEach(Array(toneRows.enumerated()), id: \.offset) { _, row in
+                let interval = row.0
+                let note = row.1
                 let present = sounding.isEmpty || sounding.contains(note.pitchClass)
                 HStack(spacing: 8) {
                     NumberBadge(text: style == .notes ? note.pretty : interval.description,
                                 degree: interval.degree)
-                    Text(interval.fullName)
+                    Text(chord.bass == note && chord.rootPosition.interval(of: note.pitchClass) == nil
+                         ? "Bass · " + interval.fullName : interval.fullName)
                         .font(.system(size: 11.5, weight: .medium))
                         .foregroundStyle(Theme.textPrimary)
                     Spacer(minLength: 4)

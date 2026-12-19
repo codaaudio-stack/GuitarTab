@@ -54,7 +54,7 @@ public enum VoicingGenerator {
         /// Largest distance between the lowest and highest fretted notes.
         public var maxSpan: Int = 4
         public var minStrings: Int = 3
-        /// Require the root as the lowest note (no inversions).
+        /// Require the chord's bass (its root, or the slash note) as the lowest note.
         public var rootInBass: Bool = true
         public var limit: Int = 24
 
@@ -64,7 +64,7 @@ public enum VoicingGenerator {
     public static func voicings(for chord: Chord, tuning: Tuning, options: Options = Options()) -> [Voicing] {
         let chordPitches = chord.pitchClasses
         let required = chord.requiredPitchClasses
-        let root = chord.root.pitchClass
+        let root = chord.bassPitch
         let strings = tuning.stringCount
         var seen = Set<[Int?]>()
         var found: [Voicing] = []
