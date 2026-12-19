@@ -96,7 +96,17 @@ public final class PitchDetector {
 
         // Pass 1: the period from the full signal.
         let upper = computeNSDF(x, mean: mean)
-        guard let (lag, clarity) = pickPeak(upper: upper), clarity >= minimumClarity else { return nil }
+        guard var (lag, clarity) = pickPeak(upper: upper), clarity >= minimumClarity else { return nil }
+        // Strings that are still ringing (or ringing in sympathy) share periods with the new
+        // note, so the combined waveform can repeat at an octave or a twelfth below it. Check
+        // the spectrum and step up when the lower "fundamental" has almost no energy of its own.
+        let corrected = correctSubharmonic(samples, frequency: sampleRate / lag)
+        if corrected > sampleRate / lag * 1.5 {
+            let target = sampleRate / corrected
+            if let refined = refinePeak(near: target, upper: upper) { lag = refined } else { lag = target }
+            let i = min(max(Int(lag.rounded()), 1), upper)
+            clarity = max(clarity * 0.9, nsdf[i])
+        }
         var frequency = sampleRate / lag
 
         // Pass 2: steel strings are stiff, so upper partials run sharp (h·f0·√(1+B·h²)) and
@@ -118,6 +128,71 @@ public final class PitchDetector {
             if let refined { frequency = sampleRate / refined }
         }
         return PitchReading(frequency: frequency, clarity: clarity, level: level)
+    }
+
+    /// Ratio of energy outside the step-up candidate's harmonics to energy on them, below
+    /// which the lower pitch is treated as a subharmonic.
+    public var subharmonicRatio: Double = 0.4
+
+    private lazy var specLength = min(Int(sampleRate * 0.085).nextPowerOfTwo / 2 * 2, 8192)
+    private lazy var specFFT = FFT(size: specLength * 2)
+    private lazy var specRe = [Float](repeating: 0, count: specLength * 2)
+    private lazy var specIm = [Float](repeating: 0, count: specLength * 2)
+    private lazy var specPower = [Float](repeating: 0, count: specLength)
+    private lazy var hann: [Float] = (0..<specLength).map { Float(0.5 - 0.5 * cos(2 * Double.pi * (Double($0) + 0.5) / Double(specLength))) }
+
+    /// Returns `frequency`, or a multiple of it (×2, ×3, repeatedly) when the spectrum shows
+    /// the played note is really that higher pitch.
+    private func correctSubharmonic(_ samples: UnsafeBufferPointer<Float>, frequency: Double) -> Double {
+        let len = min(samples.count, specLength)
+        guard len >= 256, let base = samples.baseAddress else { return frequency }
+        let x = base + (samples.count - len)
+        let n = specFFT.size
+        let binHz = sampleRate / Double(n)
+        specRe.withUnsafeMutableBufferPointer { reB in
+            specIm.withUnsafeMutableBufferPointer { imB in
+                hann.withUnsafeBufferPointer { wB in
+                    let re = reB.baseAddress!, im = imB.baseAddress!, w = wB.baseAddress!
+                    let step = Double(specLength) / Double(len)
+                    for i in 0..<len { re[i] = x[i] * w[min(specLength - 1, Int(Double(i) * step))]; im[i] = 0 }
+                    for i in len..<n { re[i] = 0; im[i] = 0 }
+                    specFFT.forward(re, im)
+                    specPower.withUnsafeMutableBufferPointer { p in
+                        for i in 0..<n / 2 { p[i] = re[i] * re[i] + im[i] * im[i] }
+                    }
+                }
+            }
+        }
+        let limit = min(5000, sampleRate * 0.45)
+        return specPower.withUnsafeBufferPointer { pB -> Double in
+            let p = pB.baseAddress!
+            func partial(_ f: Double, spacing: Double) -> Double {
+                let half = min(f * 0.025 + binHz, spacing * 0.4)
+                let lo = max(1, Int((f - half) / binHz)), hi = min(n / 2 - 1, Int((f + half) / binHz) + 1)
+                guard lo <= hi else { return 0 }
+                var m: Float = 0
+                for i in lo...hi where p[i] > m { m = p[i] }
+                return Double(m)
+            }
+            var f = frequency
+            for _ in 0..<4 {
+                var stepped = false
+                for m in [2, 3] {
+                    let candidate = f * Double(m)
+                    guard candidate <= maxFrequency else { continue }
+                    var on = 0.0, off = 0.0
+                    var k = 1
+                    while Double(k) * f < limit && k <= 24 {
+                        let e = partial(Double(k) * f, spacing: f)
+                        if k % m == 0 { on += e } else { off += e }
+                        k += 1
+                    }
+                    if on > 0 && off < subharmonicRatio * on { f = candidate; stepped = true; break }
+                }
+                if !stepped { break }
+            }
+            return f
+        }
     }
 
     private lazy var filtered = [Float](repeating: 0, count: windowSize + Int(sampleRate * 0.025) + 1)

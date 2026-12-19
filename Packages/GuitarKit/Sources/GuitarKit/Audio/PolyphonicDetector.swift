@@ -192,11 +192,22 @@ public final class PolyphonicDetector {
         // flat 21st above it. What's left of them after cancellation can pass for a quiet
         // extra note (the 7th harmonic of a C reads as a B♭), so a note sitting on a lower
         // note's harmonic must be clearly louder than a leftover to count.
+        // Real wound strings are stiffer than the model, so their high partials (9th to 20th)
+        // run well sharp: the 17th of a low E lands on F6. Those get the same rule, matched
+        // against the whole range a real string's stiffness can put them in.
         found = found.filter { note in
             let isHarmonic = found.contains { lower in
-                lower.frequency < note.frequency && [3, 5, 6, 7].contains { k in
+                guard lower.frequency < note.frequency else { return false }
+                if [3, 5, 6, 7].contains(where: { k in
                     abs(12 * log2(note.frequency / partialFrequency(lower.frequency, k))) < 0.4
+                }) { return true }
+                let ratio = note.frequency / lower.frequency
+                guard ratio > 8.5 && ratio < 26 else { return false }
+                for k in 9...20 where k != 16 {
+                    let lo = Double(k), hi = Double(k) * (1 + 0.0006 * Double(k * k)).squareRoot()
+                    if ratio > lo * 0.977 && ratio < hi * 1.023 { return true }
                 }
+                return false
             }
             return !isHarmonic || note.strength >= harmonicNoteStrength * strongest
         }
