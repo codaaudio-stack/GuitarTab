@@ -26,19 +26,12 @@ struct LegendPanel: View {
             VStack(alignment: .leading, spacing: 10) {
                 header
                 // A wide strip: each section gets its own column with room to read in full.
-                HStack(alignment: .top, spacing: 18) {
-                    section("Notes in this chord", minWidth: 210) { toneList }
-                    divider
-                    section("Symbols", minWidth: 170) { dotKey }
-                    divider
-                    if let voicing {
-                        section("Frets, low → high string", minWidth: 230) { voicingSummary(voicing) }
-                    }
-                    if style == .fingers {
-                        divider
-                        section("Fingers", minWidth: 110) { fingerKey }
-                            .transition(.opacity.combined(with: .move(edge: .trailing)))
-                    }
+                // Narrow windows drop columns, least needed first, instead of pushing the page wider.
+                ViewThatFits(in: .horizontal) {
+                    columns(symbols: true, fingers: true)
+                    columns(symbols: false, fingers: true)
+                    columns(symbols: false, fingers: false)
+                    columns(symbols: false, fingers: false, frets: false)
                 }
                 .frame(maxWidth: .infinity, maxHeight: Self.maxHeight - 52, alignment: .topLeading)
             }
@@ -66,6 +59,25 @@ struct LegendPanel: View {
                 .foregroundStyle(Theme.textSecondary)
             }
             .transition(.opacity)
+        }
+    }
+
+    private func columns(symbols: Bool, fingers: Bool, frets: Bool = true) -> some View {
+        HStack(alignment: .top, spacing: 18) {
+            section("Notes in this chord", minWidth: 190) { toneList }
+            if symbols {
+                divider
+                section("Symbols", minWidth: 160) { dotKey }
+            }
+            if frets, let voicing {
+                divider
+                section("Frets, low → high string", minWidth: 190) { voicingSummary(voicing) }
+            }
+            if fingers && style == .fingers {
+                divider
+                section("Fingers", minWidth: 100) { fingerKey }
+                    .transition(.opacity.combined(with: .move(edge: .trailing)))
+            }
         }
     }
 

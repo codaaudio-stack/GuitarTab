@@ -171,7 +171,9 @@ private struct HearingPanel: View {
                 Text(audio.level > -119 ? String(format: "%.0f dB", audio.level) : "—")
                     .font(.system(size: 11, weight: .medium).monospacedDigit())
                     .foregroundStyle(Theme.textSecondary)
-                    .frame(width: 44, alignment: .trailing)
+                    .lineLimit(1)
+                    .fixedSize()
+                    .frame(width: 56, alignment: .trailing)
             }
         }
         .padding(20)

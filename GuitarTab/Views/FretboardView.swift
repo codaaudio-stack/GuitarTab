@@ -27,7 +27,7 @@ struct FretboardLayout {
     let frets: Int
     let leftHanded: Bool
 
-    let gutter: CGFloat = 46
+    let gutter: CGFloat = 58
     let trailing: CGFloat = 10
     let topInset: CGFloat = 8
     let bottomInset: CGFloat = 30
@@ -89,7 +89,7 @@ struct FretboardView: View {
                     Text(tuning.stringNames[s])
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(Theme.textSecondary)
-                        .position(x: layout.mirror(12), y: layout.stringY(s))
+                        .position(x: layout.mirror(10), y: layout.stringY(s))
                     if mutedStrings.contains(s) {
                         Image(systemName: "xmark")
                             .font(.system(size: 12, weight: .heavy))
