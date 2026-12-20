@@ -95,6 +95,37 @@ public enum ChordRecognizer {
         return ChordCheck(missing: missing, extra: extra, bassMatches: bassMatches)
     }
 
+    /// Checks a frame against a chord played in a known shape (the MIDI notes of the strings
+    /// the player was shown). Knowing the strings makes two things fair to the player:
+    /// - A note that is an overtone of one of those strings is never a wrong note, however it
+    ///   reads; the strings really do make it.
+    /// - A chord tone counts as played when its own string shows up at all, even weakly, or when
+    ///   it sits exactly on a lower string's overtone and is drowned by it.
+    public static func check(_ frame: PolyphonicFrame, against chord: Chord, shape: [Int], lowestNote: Int = 40) -> ChordCheck {
+        var result = check(frame, against: chord, lowestNote: lowestNote)
+        guard !shape.isEmpty else { return result }
+        let overtones = Set(shape.flatMap { n in shapeOvertones.map { n + $0 } })
+        result.extra = result.extra.filter { pc in
+            frame.notes.contains { $0.pitchClass == pc && $0.strength >= wrongNote && !overtones.contains($0.midi) }
+        }
+        let sounding = Set(frame.notes.map(\.midi))
+        result.missing = result.missing.filter { pc in
+            let strings = shape.filter { PitchClass($0) == pc }
+            guard !strings.isEmpty else { return true }
+            let heard = frame.notes.contains { strings.contains($0.midi) }
+            let masked = strings.contains { note in
+                shape.contains { lower in lower < note && maskingOffsets.contains(note - lower) && sounding.contains(lower) }
+            }
+            return !(heard || masked)
+        }
+        return result
+    }
+
+    /// Semitones from a string to its overtones up to the 16th, rounded to the nearest note.
+    static let shapeOvertones = [12, 19, 24, 28, 31, 34, 36, 38, 40, 42, 43, 44, 46, 47, 48]
+    /// Overtones strong enough to swallow a note played on top of them (2nd to 6th).
+    static let maskingOffsets: Set<Int> = [12, 19, 24, 28, 31]
+
     /// Names what was heard, best first. Inversions and slash basses are included. Each
     /// candidate is judged the way `check` judges a target, so a string's overtones don't
     /// turn a plain chord into a 9th or 11th.
@@ -140,6 +171,8 @@ public struct ChordMatcher: Sendable {
     public var target: Chord
     public var lowestNote: Int
     public var requiredFrames: Int
+    /// MIDI notes of the shape shown, when known; makes the check shape-aware.
+    public var shape: [Int] = []
     public private(set) var streak = 0
     public private(set) var lastCheck: ChordCheck?
     private var previousLevel: Float = 0
@@ -152,7 +185,9 @@ public struct ChordMatcher: Sendable {
 
     /// Feeds one frame; returns true once the chord has been heard long enough.
     public mutating func process(_ frame: PolyphonicFrame) -> Bool {
-        let check = ChordRecognizer.check(frame, against: target, lowestNote: lowestNote)
+        let check = shape.isEmpty
+            ? ChordRecognizer.check(frame, against: target, lowestNote: lowestNote)
+            : ChordRecognizer.check(frame, against: target, shape: shape, lowestNote: lowestNote)
         lastCheck = check
         // While the level is still climbing, strings are still being added (a slow strum or
         // an upstroke that hasn't reached the bass yet), so the chord isn't complete.

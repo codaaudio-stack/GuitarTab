@@ -108,6 +108,24 @@ final class LearnTests: XCTestCase {
         XCTAssertLessThan(acceptedAt ?? 9, 2.5)
     }
 
+    func testShapeAwareCheckForgivesOvertonesNotWrongChords() {
+        // Gmaj9 in 3 0 0 0 0 2: the open A string's overtones (E4, C#6) must not count against it.
+        let shape = parseShape("3-0-0-0-0-2")
+        XCTAssertEqual(shape, [43, 45, 50, 55, 59, 66])
+        let gmaj9 = Chord(root: PitchClass(7), type: .named("maj9"))
+        func note(_ m: Int, _ s: Float) -> DetectedNote {
+            DetectedNote(midi: m, frequency: 440 * pow(2, Double(m - 69) / 12), strength: s, cents: 0)
+        }
+        let frame = PolyphonicFrame(notes: [note(43, 0.4), note(50, 0.6), note(55, 0.8), note(59, 1), note(64, 0.5),
+                                            note(66, 0.2), note(57, 0.15), note(85, 0.4)], level: 0.05, onset: 0)
+        XCTAssertTrue(ChordRecognizer.check(frame, against: gmaj9, shape: shape).isMatch)
+        XCTAssertFalse(ChordRecognizer.check(frame, against: gmaj9).isMatch)
+        // A real wrong note (F, not an overtone of any string) still fails.
+        var wrong = frame
+        wrong.notes.append(note(53, 0.7))
+        XCTAssertFalse(ChordRecognizer.check(wrong, against: gmaj9, shape: shape).isMatch)
+    }
+
     func testParseChord() {
         XCTAssertEqual(parseChord("C#m7")?.symbol, "C#m7")
         XCTAssertEqual(parseChord("Dmaj7")?.type.id, "maj7")
