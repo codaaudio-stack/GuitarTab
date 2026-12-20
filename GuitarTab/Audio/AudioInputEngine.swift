@@ -39,6 +39,14 @@ final class AudioInputEngine: @unchecked Sendable {
     /// Raw copy of the chosen channel while a diagnostic recording runs (1 = recording).
     let recording = SharedInt(0)
     let recordRing = AudioRingBuffer(capacity: 1 << 18)
+    /// Listen-back: when 1, the callback runs `tone` on the chosen channel and queues the
+    /// result for `output`. Detection always gets the clean signal.
+    let monitoring = SharedInt(0)
+    let output = AudioOutputEngine()
+    /// Created for each start at the device's rate; constant while the unit runs.
+    private(set) var tone: ToneChain?
+    private var toneL: UnsafeMutablePointer<Float>?
+    private var toneR: UnsafeMutablePointer<Float>?
     /// Signalled by the audio thread whenever new samples arrive.
     let dataReady = DispatchSemaphore(value: 0)
 
@@ -70,7 +78,7 @@ final class AudioInputEngine: @unchecked Sendable {
                                        &deviceID, UInt32(MemoryLayout<AudioDeviceID>.size)), "select the input device")
 
         // Ask for a small I/O buffer: 128 frames is about 2.7 ms at 48 kHz.
-        let frames = setBufferSize(device, preferred: preferredBufferFrames)
+        let frames = Self.setBufferSize(device, preferred: preferredBufferFrames)
 
         // The device side of the input bus tells us its rate and channel count.
         var hardware = AudioStreamBasicDescription()
@@ -96,6 +104,9 @@ final class AudioInputEngine: @unchecked Sendable {
                                   mData: UnsafeMutableRawPointer.allocate(byteCount: Int(maxFrames) * 4, alignment: 16))
         }
         bufferList = list
+        tone = ToneChain(sampleRate: rate, maxFrames: Int(maxFrames))
+        toneL = .allocate(capacity: Int(maxFrames))
+        toneR = .allocate(capacity: Int(maxFrames))
         peaks = PeakMeters(count: channels)
         if channel.load() >= channels { channel.store(0) }
 
@@ -105,7 +116,7 @@ final class AudioInputEngine: @unchecked Sendable {
         try check(AudioUnitInitialize(au), "start the input unit")
         try check(AudioOutputUnitStart(au), "start recording")
 
-        let latency = deviceLatency(device)
+        let latency = Self.deviceLatency(device)
         let result = Format(sampleRate: rate, channels: channels, bufferFrames: Int(frames), deviceLatencyFrames: latency)
         format = result
         return result
@@ -123,6 +134,9 @@ final class AudioInputEngine: @unchecked Sendable {
             free(list.unsafeMutablePointer)
         }
         bufferList = nil
+        toneL?.deallocate(); toneR?.deallocate()
+        toneL = nil; toneR = nil
+        tone = nil
         format = nil
     }
 
@@ -157,6 +171,11 @@ final class AudioInputEngine: @unchecked Sendable {
         if selected < list.count, let data = list[selected].mData?.assumingMemoryBound(to: Float.self) {
             ring.write(data, count: n)
             if recording.load() == 1 { _ = recordRing.write(data, count: n) }
+            if monitoring.load() == 1, let tone, let l = toneL, let r = toneR {
+                tone.process(data, left: l, right: r, frames: n)
+                _ = output.left.write(l, count: n)
+                _ = output.right.write(r, count: n)
+            }
             dataReady.signal()
         }
         return noErr
@@ -168,7 +187,7 @@ final class AudioInputEngine: @unchecked Sendable {
         if status != noErr { throw EngineError.coreAudio(step, status) }
     }
 
-    private func setBufferSize(_ device: AudioDeviceID, preferred: UInt32) -> UInt32 {
+    static func setBufferSize(_ device: AudioDeviceID, preferred: UInt32) -> UInt32 {
         var rangeAddress = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyBufferFrameSizeRange,
                                                       mScope: kAudioObjectPropertyScopeGlobal,
                                                       mElement: kAudioObjectPropertyElementMain)
@@ -188,10 +207,10 @@ final class AudioInputEngine: @unchecked Sendable {
         return actual
     }
 
-    private func deviceLatency(_ device: AudioDeviceID) -> Int {
+    static func deviceLatency(_ device: AudioDeviceID, scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeInput) -> Int {
         var total = 0
         for selector in [kAudioDevicePropertyLatency, kAudioDevicePropertySafetyOffset] {
-            var address = AudioObjectPropertyAddress(mSelector: selector, mScope: kAudioObjectPropertyScopeInput,
+            var address = AudioObjectPropertyAddress(mSelector: selector, mScope: scope,
                                                      mElement: kAudioObjectPropertyElementMain)
             var value = UInt32(0)
             var size = UInt32(4)

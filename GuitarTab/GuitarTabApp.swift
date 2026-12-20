@@ -6,11 +6,14 @@ import GuitarKit
 struct GuitarTabApp: App {
     @State private var settings: AppSettings
     @State private var audio: AudioMonitor
+    @State private var tones: ToneLibrary
 
     init() {
         let settings = AppSettings()
         _settings = State(initialValue: settings)
-        _audio = State(initialValue: AudioMonitor(settings: settings))
+        let audio = AudioMonitor(settings: settings)
+        _audio = State(initialValue: audio)
+        _tones = State(initialValue: ToneLibrary(audio: audio))
     }
 
     /// Settings the detectors depend on.
@@ -23,6 +26,7 @@ struct GuitarTabApp: App {
             RootView()
                 .environment(settings)
                 .environment(audio)
+                .environment(tones)
                 .onChange(of: listeningSettings) { audio.settingsChanged() }
                 .frame(minWidth: 1320, minHeight: 880)
                 .onChange(of: settings.appearance, initial: true) { _, mode in

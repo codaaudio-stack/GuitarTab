@@ -36,9 +36,48 @@ enum AppSection: String, CaseIterable, Identifiable {
     }
 }
 
+/// The two top-level pages, switched from the toolbar.
+enum TopPage: String, CaseIterable, Identifiable {
+    case practice, sound
+    var id: String { rawValue }
+    var title: String { self == .practice ? "Practice" : "Sound Builder" }
+    var symbol: String { self == .practice ? "guitars" : "slider.vertical.3" }
+}
+
 struct RootView: View {
-    @Environment(AppSettings.self) private var settings
+    @State private var page: TopPage = .practice
     @State private var section: AppSection? = .chords
+
+    var body: some View {
+        Group {
+            switch page {
+            case .practice: PracticeView(section: $section)
+            case .sound:
+                ZStack {
+                    Theme.background.ignoresSafeArea()
+                    SoundBuilderView()
+                }
+            }
+        }
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                Picker("Page", selection: $page) {
+                    ForEach(TopPage.allCases) { p in
+                        Label(p.title, systemImage: p.symbol).tag(p)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelStyle(.titleAndIcon)
+                .frame(width: 280)
+            }
+        }
+        .tint(Theme.accent)
+    }
+}
+
+/// Chords, the practice modes and the tuner.
+struct PracticeView: View {
+    @Binding var section: AppSection?
 
     var body: some View {
         NavigationSplitView {
@@ -78,7 +117,6 @@ struct RootView: View {
             }
             .animation(.easeInOut(duration: 0.2), value: section)
         }
-        .tint(Theme.accent)
     }
 }
 

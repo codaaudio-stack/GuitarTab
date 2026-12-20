@@ -35,6 +35,10 @@ final class AppSettings {
     var inputChannels: [String: Int] { didSet { defaults.set(inputChannels, forKey: Keys.inputChannels) } }
     /// Noise gate in dBFS: quieter input is ignored, so hum and room noise don't read as notes.
     var noiseGateDB: Double { didSet { defaults.set(noiseGateDB, forKey: Keys.noiseGate) } }
+    /// Where listen-back plays, by Core Audio UID. Empty means the system output.
+    var outputDeviceUID: String { didSet { defaults.set(outputDeviceUID, forKey: Keys.outputDevice) } }
+    /// Output channels per device: first channel × 2, plus 1 for mono.
+    var outputRoutes: [String: Int] { didSet { defaults.set(outputRoutes, forKey: Keys.outputRoutes) } }
     /// Tuning reference for A4, in Hz.
     var a4Reference: Double { didSet { defaults.set(a4Reference, forKey: Keys.a4) } }
 
@@ -55,6 +59,8 @@ final class AppSettings {
         inputChannels = defaults.dictionary(forKey: Keys.inputChannels) as? [String: Int] ?? [:]
         noiseGateDB = defaults.object(forKey: Keys.noiseGate) as? Double ?? -50
         a4Reference = defaults.object(forKey: Keys.a4) as? Double ?? 440
+        outputDeviceUID = defaults.string(forKey: Keys.outputDevice) ?? ""
+        outputRoutes = defaults.dictionary(forKey: Keys.outputRoutes) as? [String: Int] ?? [:]
     }
 
     private enum Keys {
@@ -70,5 +76,7 @@ final class AppSettings {
         static let inputChannels = "inputChannels"
         static let noiseGate = "noiseGateDB"
         static let a4 = "a4Reference"
+        static let outputDevice = "outputDeviceUID"
+        static let outputRoutes = "outputRoutes"
     }
 }

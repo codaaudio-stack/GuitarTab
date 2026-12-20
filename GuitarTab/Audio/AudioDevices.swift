@@ -22,6 +22,31 @@ struct AudioInputDevice: Identifiable, Hashable {
     }
 }
 
+/// Somewhere the listen-back sound can go: built-in speakers, headphones, or an interface's
+/// outputs (for example the Apollo's monitor or line outs).
+struct AudioOutputDevice: Identifiable, Hashable {
+    let id: AudioDeviceID
+    let uid: String
+    let name: String
+    let channelNames: [String]
+    let sampleRate: Double
+    let isBuiltIn: Bool
+
+    var channelCount: Int { channelNames.count }
+
+    /// Stereo pairs ("1–2", "3–4", …) plus each channel alone, as (first channel, stereo).
+    var routes: [(first: Int, stereo: Bool, label: String)] {
+        var r: [(Int, Bool, String)] = []
+        var i = 0
+        while i + 1 < channelCount {
+            r.append((i, true, "\(channelNames[i]) + \(channelNames[i + 1])"))
+            i += 2
+        }
+        for c in 0..<channelCount { r.append((c, false, channelNames[c] + " (mono)")) }
+        return r
+    }
+}
+
 /// Reads Core Audio's device list.
 enum AudioDevices {
     static func inputDevices() -> [AudioInputDevice] {
@@ -29,6 +54,65 @@ enum AudioDevices {
             if a.isBuiltIn != b.isBuiltIn { return !a.isBuiltIn } // interfaces first
             return a.name.localizedCaseInsensitiveCompare(b.name) == .orderedAscending
         }
+    }
+
+    static func outputDevices() -> [AudioOutputDevice] {
+        allDeviceIDs().compactMap(outputDevice(for:)).sorted { a, b in
+            if a.isBuiltIn != b.isBuiltIn { return !a.isBuiltIn }
+            return a.name.localizedCaseInsensitiveCompare(b.name) == .orderedAscending
+        }
+    }
+
+    static func defaultOutputDeviceID() -> AudioDeviceID? {
+        var id = AudioDeviceID(0)
+        var size = UInt32(MemoryLayout<AudioDeviceID>.size)
+        var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDefaultOutputDevice,
+                                                 mScope: kAudioObjectPropertyScopeGlobal,
+                                                 mElement: kAudioObjectPropertyElementMain)
+        let status = AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, &id)
+        return status == noErr && id != 0 ? id : nil
+    }
+
+    static func outputDevice(for id: AudioDeviceID) -> AudioOutputDevice? {
+        let channels = channelCount(id, scope: kAudioObjectPropertyScopeOutput)
+        guard channels > 0, let uid = string(id, kAudioDevicePropertyDeviceUID) else { return nil }
+        if uid.hasPrefix("CADefaultDeviceAggregate") { return nil }
+        let name = string(id, kAudioObjectPropertyName) ?? "Audio output"
+        let names = (1...channels).map { channel -> String in
+            if let n = string(id, kAudioObjectPropertyElementName, scope: kAudioObjectPropertyScopeOutput,
+                              element: AudioObjectPropertyElement(channel)), !n.isEmpty {
+                return n
+            }
+            return "Out \(channel)"
+        }
+        var transport = UInt32(0)
+        _ = get(id, kAudioDevicePropertyTransportType, &transport)
+        var rate = Float64(0)
+        _ = get(id, kAudioDevicePropertyNominalSampleRate, &rate)
+        return AudioOutputDevice(id: id, uid: uid, name: name, channelNames: names, sampleRate: rate,
+                                 isBuiltIn: transport == kAudioDeviceTransportTypeBuiltIn)
+    }
+
+    /// Asks a device to run at `rate`. Returns the rate it ends up at.
+    @discardableResult
+    static func setSampleRate(_ id: AudioDeviceID, _ rate: Double) -> Double {
+        var address = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyNominalSampleRate,
+                                                 mScope: kAudioObjectPropertyScopeGlobal,
+                                                 mElement: kAudioObjectPropertyElementMain)
+        var current = Float64(0)
+        var size = UInt32(MemoryLayout<Float64>.size)
+        _ = AudioObjectGetPropertyData(id, &address, 0, nil, &size, &current)
+        if current != rate {
+            var wanted = Float64(rate)
+            _ = AudioObjectSetPropertyData(id, &address, 0, nil, size, &wanted)
+            // The change is asynchronous; give the driver a moment.
+            for _ in 0..<20 {
+                usleep(10_000)
+                _ = AudioObjectGetPropertyData(id, &address, 0, nil, &size, &current)
+                if current == rate { break }
+            }
+        }
+        return current
     }
 
     static func defaultInputDeviceID() -> AudioDeviceID? {
@@ -42,7 +126,7 @@ enum AudioDevices {
     }
 
     static func device(for id: AudioDeviceID) -> AudioInputDevice? {
-        let channels = inputChannelCount(id)
+        let channels = channelCount(id, scope: kAudioObjectPropertyScopeInput)
         guard channels > 0, let uid = string(id, kAudioDevicePropertyDeviceUID) else { return nil }
         // Skip aggregate helpers the system creates for itself.
         if uid.hasPrefix("CADefaultDeviceAggregate") { return nil }
@@ -66,7 +150,7 @@ enum AudioDevices {
     /// default input changes. Keep the returned token alive.
     static func observeChanges(_ handler: @escaping () -> Void) -> AnyObject {
         let token = ListenerToken(handler: handler)
-        for selector in [kAudioHardwarePropertyDevices, kAudioHardwarePropertyDefaultInputDevice] {
+        for selector in [kAudioHardwarePropertyDevices, kAudioHardwarePropertyDefaultInputDevice, kAudioHardwarePropertyDefaultOutputDevice] {
             var address = AudioObjectPropertyAddress(mSelector: selector, mScope: kAudioObjectPropertyScopeGlobal,
                                                      mElement: kAudioObjectPropertyElementMain)
             _ = AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &address, .main, token.block)
@@ -99,9 +183,9 @@ enum AudioDevices {
         return ids
     }
 
-    private static func inputChannelCount(_ id: AudioDeviceID) -> Int {
+    private static func channelCount(_ id: AudioDeviceID, scope: AudioObjectPropertyScope) -> Int {
         var address = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyStreamConfiguration,
-                                                 mScope: kAudioObjectPropertyScopeInput,
+                                                 mScope: scope,
                                                  mElement: kAudioObjectPropertyElementMain)
         var size = UInt32(0)
         guard AudioObjectGetPropertyDataSize(id, &address, 0, nil, &size) == noErr, size > 0 else { return 0 }

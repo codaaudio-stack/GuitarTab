@@ -183,6 +183,16 @@ final class AudioMonitor {
     private(set) var channelLevels: [Float] = []
     private(set) var heard = ListenSnapshot()
     private(set) var findingGuitar = false
+    // MARK: Listen-back state
+    private(set) var outputDevices: [AudioOutputDevice] = []
+    private(set) var activeOutput: AudioOutputDevice?
+    /// The player switched listen-back on (input keeps running while it is).
+    private(set) var monitoringOn = false
+    /// Why listen-back couldn't start, if it couldn't.
+    private(set) var monitorMessage: String?
+    private(set) var outputFormat: AudioOutputEngine.Format?
+    @ObservationIgnored private var currentTone = TonePreset.studioClean
+
     /// 0…1 while a diagnostic recording runs.
     private(set) var recordingProgress: Double?
     /// Where the last diagnostic recording was saved, or why it failed.
@@ -319,6 +329,95 @@ final class AudioMonitor {
         }
     }
 
+    // MARK: Listen-back
+
+    /// Output route chosen for the active output device: first channel and stereo.
+    var outputRoute: (first: Int, stereo: Bool) {
+        guard let device = activeOutput ?? preferredOutput() else { return (0, true) }
+        let code = settings.outputRoutes[device.uid] ?? 0
+        let first = min(code / 2, max(0, device.channelCount - 1))
+        return (first, code % 2 == 0 && device.channelCount > first + 1)
+    }
+
+    /// Round-trip delay from string to speaker, in milliseconds, while listen-back runs.
+    var monitorLatencyMs: Double? {
+        guard monitoringOn, let i = format, let o = outputFormat, let tone = engine.tone else { return nil }
+        let frames = Double(i.bufferFrames + i.deviceLatencyFrames + tone.latencySamples + engine.output.target.load()
+                            + o.bufferFrames + o.deviceLatencyFrames)
+        return frames / i.sampleRate * 1000
+    }
+
+    func setMonitoring(_ on: Bool) {
+        guard on != monitoringOn else { return }
+        monitorMessage = nil
+        if on {
+            if let input = activeDevice ?? devices.first(where: { $0.uid == settings.inputDeviceUID }),
+               let output = preferredOutput(), input.isBuiltIn, output.isBuiltIn,
+               output.name.localizedCaseInsensitiveContains("speaker") {
+                monitorMessage = "The built-in mic would pick up the speakers and howl. Plug in headphones or use your interface."
+                return
+            }
+            monitoringOn = true
+            acquire()
+            if status == .running { startOutput() }
+        } else {
+            monitoringOn = false
+            stopOutput()
+            release()
+        }
+    }
+
+    func selectOutput(uid: String) {
+        settings.outputDeviceUID = uid
+        if monitoringOn { stopOutput(); startOutput() }
+    }
+
+    func selectOutputRoute(first: Int, stereo: Bool) {
+        guard let device = activeOutput ?? preferredOutput() else { return }
+        settings.outputRoutes[device.uid] = first * 2 + (stereo ? 0 : 1)
+        engine.output.firstChannel.store(first)
+        engine.output.stereo.store(stereo ? 1 : 0)
+    }
+
+    /// The sound being played; applied live while listen-back runs.
+    func toneChanged(_ preset: TonePreset) {
+        currentTone = preset
+        engine.tone?.update(preset)
+    }
+
+    func preferredOutput() -> AudioOutputDevice? {
+        let uid = settings.outputDeviceUID
+        if !uid.isEmpty, let d = outputDevices.first(where: { $0.uid == uid }) { return d }
+        if let id = AudioDevices.defaultOutputDeviceID(), let d = outputDevices.first(where: { $0.id == id }) { return d }
+        return outputDevices.first
+    }
+
+    private func startOutput() {
+        guard monitoringOn, let input = format, let device = preferredOutput() else { return }
+        if device.sampleRate != input.sampleRate { AudioDevices.setSampleRate(device.id, input.sampleRate) }
+        do {
+            let out = try engine.output.start(device: device.id, sampleRate: input.sampleRate)
+            outputFormat = out
+            activeOutput = device
+            let route = outputRoute
+            engine.output.firstChannel.store(route.first)
+            engine.output.stereo.store(route.stereo ? 1 : 0)
+            engine.output.target.store(max(64, max(input.bufferFrames, out.bufferFrames)))
+            engine.tone?.update(currentTone)
+            engine.monitoring.store(1)
+        } catch {
+            monitorMessage = error.localizedDescription
+            engine.monitoring.store(0)
+        }
+    }
+
+    private func stopOutput() {
+        engine.monitoring.store(0)
+        engine.output.stop()
+        outputFormat = nil
+        activeOutput = nil
+    }
+
     /// Re-reads tuning, gate and reference pitch.
     func settingsChanged() {
         guard let format else { return }
@@ -355,12 +454,15 @@ final class AudioMonitor {
             self.worker = worker
             status = .running
             startTimer()
+            engine.tone?.update(currentTone)
+            if monitoringOn { startOutput() }
         } catch {
             status = .failed(error.localizedDescription)
         }
     }
 
     private func stop() {
+        stopOutput()
         if recordStarted != nil {
             engine.recording.store(0)
             recordStarted = nil
@@ -405,6 +507,7 @@ final class AudioMonitor {
 
     private func refreshDevices() {
         devices = AudioDevices.inputDevices()
+        outputDevices = AudioDevices.outputDevices()
     }
 
     private func devicesChanged() {
