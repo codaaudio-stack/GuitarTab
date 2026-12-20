@@ -70,6 +70,9 @@ struct RootView: View {
                 .labelStyle(.titleAndIcon)
                 .frame(width: 280)
             }
+            if page == .practice {
+                ToolbarItem(placement: .primaryAction) { ListenBackControl() }
+            }
         }
         .tint(Theme.accent)
     }
@@ -251,5 +254,52 @@ struct FavoritesSidebarSection: View {
                 Button("Remove all", role: .destructive) { favorites.removeAll() }
             }
         }
+    }
+}
+
+/// Listen back from the practice pages: on/off, and which sound you hear.
+/// The same switch as on the Sound Builder page; flipping one flips the other.
+struct ListenBackControl: View {
+    @Environment(AudioMonitor.self) private var audio
+    @Environment(ToneLibrary.self) private var tones
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Toggle(isOn: Binding(get: { audio.monitoringOn }, set: { audio.setMonitoring($0) })) {
+                Label("Listen back", systemImage: audio.monitoringOn ? "headphones.circle.fill" : "headphones")
+                    .labelStyle(.titleAndIcon)
+            }
+            .toggleStyle(.button)
+            .help(audio.monitorMessage ?? "Hear your guitar through the Sound Builder tone. Detection still uses your clean signal.")
+            Menu {
+                Section("Factory") {
+                    ForEach(tones.factory) { p in
+                        Button { tones.select(p.id) } label: { check(p.name, p.id == tones.selectedID) }
+                    }
+                }
+                if !tones.userPresets.isEmpty {
+                    Section("Yours") {
+                        ForEach(tones.userPresets) { p in
+                            Button { tones.select(p.id) } label: { check(p.name, p.id == tones.selectedID) }
+                        }
+                    }
+                }
+            } label: {
+                Text(tones.current.name + (tones.isModified ? " (edited)" : ""))
+                    .lineLimit(1)
+            }
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+            .help("Choose the sound. Edit it on the Sound Builder page.")
+            if audio.monitorMessage != nil {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .foregroundStyle(Theme.second)
+                    .help(audio.monitorMessage ?? "")
+            }
+        }
+    }
+
+    @ViewBuilder private func check(_ name: String, _ on: Bool) -> some View {
+        if on { Label(name, systemImage: "checkmark") } else { Text(name) }
     }
 }
