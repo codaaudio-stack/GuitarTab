@@ -1,0 +1,157 @@
+import Foundation
+
+/// Follows what the player strums, chord by chord, for Improvise: after each new strum it
+/// names the chord once the reading settles. Runs on the analysis thread; read from any thread.
+public final class ChordFollower: @unchecked Sendable {
+    public struct State: Equatable, Sendable {
+        /// Goes up by one for every chord heard, the same chord strummed again included.
+        public var sequence = 0
+        public var chord: Chord?
+        public var time: Double = 0
+        public init() {}
+    }
+
+    /// Of the last `window` readings, this many must name the same chord.
+    public var agree = 4
+    public var window = 6
+    /// Readings during the strum itself (strings still being added) are skipped.
+    public var settle = 0.08
+    public var style: AccidentalStyle = .sharps
+    public var lowestNote = 40
+
+    private let lock = NSLock()
+    private var state = State()
+    private var armed = true
+    private var quietest: Float = .infinity
+    private var recent: [String?] = []
+    private var frames: [PolyphonicFrame] = []
+    /// Readings pooled into one before naming, so a string that drops out of a single
+    /// reading still counts and a faint overtone can be told from a played note.
+    public var pool = 8
+    public var debug = false
+    private var armedAt: Double = 0
+    private var chords: [String: Chord] = [:]
+
+    public init() {}
+
+    /// A strummed guitar rings with overtones (a D string's third harmonic is an A), which can
+    /// tip a plain G into Gadd9. When a chord made of a subset of the top guess's tones, with the
+    /// same root and bass, scores close behind, the simpler name is what was played.
+    static let simplerMargin = 0.7
+
+    /// A faint note a fifth above a clearly heard lower note is most likely that note's third
+    /// harmonic (an open D string sounds an A), not a played string. Without a shape to check
+    /// against, those are dropped; a played 9th or 7th rings far stronger.
+    static let faintFifth: Float = 0.25
+
+    /// Pitch classes heard only as faint notes a fifth above a clearly louder lower note.
+    static func faintFifths(_ frame: PolyphonicFrame, sources: [PolyphonicFrame]) -> Set<PitchClass> {
+        // Any reading in the window can show the source string: a fundamental often drops out
+        // of single readings while its harmonic stays.
+        let all = sources.flatMap(\.notes)
+        var faint = Set<PitchClass>(), solid = Set<PitchClass>()
+        for n in frame.notes {
+            let overtone = n.strength < faintFifth && all.contains { m in
+                m.midi < n.midi && m.strength >= 2 * n.strength && ((n.midi - m.midi) % 12 + 12) % 12 == 7
+            }
+            if overtone { faint.insert(n.pitchClass) } else { solid.insert(n.pitchClass) }
+        }
+        return faint.subtracting(solid)
+    }
+
+    /// The top guess, unless it only holds its name because of an overtone (then the chord
+    /// without it) or a simpler name scores close behind.
+    static func name(_ guesses: [ChordGuess], overtones: Set<PitchClass>, style: AccidentalStyle) -> Chord? {
+        guard let top = guesses.first else { return nil }
+        let extra = top.chord.pitchClasses.intersection(overtones)
+        if !extra.isEmpty {
+            let wanted = top.chord.pitchClasses.subtracting(extra)
+            let root = top.chord.root.pitchClass
+            if wanted.contains(root), let type = ChordType.all.first(where: { t in
+                Set(t.intervals.map { root + $0.semitones }).union([top.chord.bassPitch]) == wanted
+            }) {
+                return Chord(root: root, type: type, style: style).withBass(top.chord.bassPitch == root ? nil : top.chord.bassPitch, style: style)
+            }
+        }
+        return simplest(guesses)
+    }
+
+    static func simplest(_ guesses: [ChordGuess]) -> Chord? {
+        guard let top = guesses.first else { return nil }
+        let topTones = top.chord.pitchClasses
+        var best = top
+        for g in guesses.dropFirst() where g.score >= top.score - simplerMargin
+            && g.chord.root.pitchClass == top.chord.root.pitchClass && g.chord.bassPitch == top.chord.bassPitch {
+            let tones = g.chord.pitchClasses
+            if tones.isStrictSubset(of: topTones), tones.count < best.chord.pitchClasses.count { best = g }
+        }
+        return best.chord
+    }
+
+    public func read() -> State {
+        lock.lock(); defer { lock.unlock() }
+        return state
+    }
+
+    public func reset() {
+        lock.lock(); defer { lock.unlock() }
+        state = State(); armed = true; armedAt = 0; quietest = .infinity; recent = []; frames = []; chords = [:]
+    }
+
+    public func process(_ frame: PolyphonicFrame, time: Double) {
+        lock.lock(); defer { lock.unlock() }
+        // A new strum: the level jumps well above the quietest point since the last chord.
+        if !armed {
+            if frame.level > max(quietest * 2, 1e-4) { armed = true; recent = []; frames = []; armedAt = time } else { quietest = min(quietest, frame.level) }
+        }
+        guard armed, time - armedAt >= settle else { return }
+        frames.append(frame)
+        if frames.count > pool { frames.removeFirst(frames.count - pool) }
+        guard frames.count >= pool / 2 else { return }
+        let pooled = Self.pooled(frames)
+        let overtones = Self.faintFifths(pooled, sources: frames)
+        let guesses = pooled.notes.count >= 3 ? ChordRecognizer.identify(pooled, style: style, limit: 6, lowestNote: lowestNote) : []
+        let guess = Self.name(guesses, overtones: overtones, style: style)
+        if debug { print(String(format: "%.2f", time), pooled.notes.map { "\($0.midi):\(String(format: "%.2f", $0.strength))" }, guesses.prefix(3).map { "\($0.chord.symbol) \(String(format: "%.2f", $0.score))" }, overtones.map(\.value), guess?.symbol ?? "-") }
+        if let guess { chords[guess.id] = guess }
+        recent.append(guess?.id)
+        if recent.count > window { recent.removeFirst(recent.count - window) }
+        var counts: [String: Int] = [:]
+        for id in recent.compactMap({ $0 }) { counts[id, default: 0] += 1 }
+        guard let (id, n) = counts.max(by: { $0.value < $1.value }), n >= agree, let chord = chords[id] else { return }
+        state.sequence += 1
+        state.chord = chord
+        state.time = time
+        armed = false
+        quietest = frame.level
+        recent = []
+        frames = []
+        chords = [:]
+    }
+
+    /// One reading from several: each note's strength is its average over the readings
+    /// (0 where it was missing), and notes heard in under a quarter of them are left out.
+    static func pooled(_ frames: [PolyphonicFrame]) -> PolyphonicFrame {
+        var sum: [Int: (Float, Int, Double, Double)] = [:]
+        for f in frames {
+            for n in f.notes {
+                var e = sum[n.midi] ?? (0, 0, 0, 0)
+                e.0 += n.strength; e.1 += 1; e.2 += n.frequency; e.3 += n.cents
+                sum[n.midi] = e
+            }
+        }
+        let count = Float(frames.count)
+        var notes: [DetectedNote] = []
+        for (midi, e) in sum where Float(e.1) >= count / 4 {
+            var n = frames.lazy.flatMap(\.notes).first { $0.midi == midi }!
+            n.strength = e.0 / count
+            n.frequency = e.2 / Double(e.1)
+            n.cents = e.3 / Double(e.1)
+            notes.append(n)
+        }
+        let top = notes.map(\.strength).max() ?? 1
+        for i in notes.indices { notes[i].strength /= top }
+        notes.sort { $0.midi < $1.midi }
+        return PolyphonicFrame(notes: notes, level: frames.last?.level ?? 0, onset: 0)
+    }
+}

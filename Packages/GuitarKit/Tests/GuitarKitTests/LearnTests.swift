@@ -190,3 +190,57 @@ final class LearnTests: XCTestCase {
         XCTAssertEqual(parseChord("E")?.type.id, "maj")
     }
 }
+
+final class ImproviseTests: XCTestCase {
+    func chord(_ s: String) -> Chord { parseChord(s)! }
+
+    func testKeyGuess() {
+        XCTAssertEqual(Improviser.guessKey([chord("C"), chord("F"), chord("G")])?.description, "C major")
+        XCTAssertEqual(Improviser.guessKey([chord("Am"), chord("Dm"), chord("E")])?.description, "A minor")
+        XCTAssertEqual(Improviser.guessKey([chord("G"), chord("D"), chord("Em"), chord("C")])?.description, "G major")
+        XCTAssertEqual(Improviser.guessKey([chord("Em")])?.description, "E minor")
+    }
+
+    func testSuggestionsAreFourAndFourAndMakeSense() {
+        for (history, key) in [(["C", "Am", "F", "G"], "C major"), (["Am", "Dm", "E"], "A minor"), (["D"], "D major"), (["Bb", "F", "Gm"], "Bb major")] {
+            let h = history.map(chord)
+            let s = Improviser.suggest(after: h.last!, history: h)
+            print("\(history) in \(s.key): basic \(s.basic.map { "\($0.chord.prettySymbol) \($0.numeral)" }) advanced \(s.advanced.map { "\($0.chord.prettySymbol) \($0.numeral) (\($0.reason))" })")
+            XCTAssertEqual(s.key.description.replacingOccurrences(of: "♭", with: "b"), key)
+            XCTAssertEqual(s.basic.count, 4)
+            XCTAssertEqual(s.advanced.count, 4)
+            let all = s.basic + s.advanced
+            XCTAssertEqual(Set(all.map { $0.chord.id }).count, 8, "no repeats")
+            for b in s.basic { XCTAssertTrue(b.chord.pitchClasses.isSubset(of: s.key.scale.union([s.key.tonic + 11])), "\(b.chord) is in the key") }
+        }
+        // After G in C, going home is the first basic idea.
+        let g = Improviser.suggest(after: chord("G"), history: [chord("C"), chord("F"), chord("G")])
+        XCTAssertEqual(g.basic.first?.chord.prettySymbol, "C")
+        // Variation changes the advanced ideas.
+        let v0 = Improviser.suggest(after: chord("C"), history: [chord("C")], variation: 0).advanced.map(\.chord.id)
+        let v1 = Improviser.suggest(after: chord("C"), history: [chord("C")], variation: 1).advanced.map(\.chord.id)
+        XCTAssertNotEqual(v0, v1)
+    }
+
+    func testFollowerNamesEachStrum() {
+        let sr = 48000.0
+        let synth = GuitarSynth(sampleRate: sr)
+        let shapes = ["x-3-2-0-1-0", "3-2-0-0-0-3", "x-0-2-2-1-0", "x-x-0-2-3-2"]
+        var notes: [GuitarSynth.Note] = []
+        for (i, s) in shapes.enumerated() { notes += GuitarSynth.strum(midiNotes: parseShape(s), at: 0.4 + Double(i) * 1.4) }
+        let audio = synth.render(notes, duration: 0.4 + Double(shapes.count) * 1.4 + 0.5)
+        let analyzer = AudioAnalyzer(sampleRate: sr, lowestNote: 40)
+        analyzer.pitchEnabled = false
+        let follower = ChordFollower()
+        var heard: [String] = []
+        var seq = 0
+        for e in analyzer.process(audio) {
+            guard case let .chord(f, t) = e else { continue }
+            follower.process(f, time: t)
+            let s = follower.read()
+            if s.sequence != seq { seq = s.sequence; heard.append(s.chord!.prettySymbol + String(format: "@%.2f", s.time)) }
+        }
+        print("follower heard: \(heard)")
+        XCTAssertEqual(heard.map { String($0.split(separator: "@")[0]) }, ["C", "G", "Am", "D"])
+    }
+}
