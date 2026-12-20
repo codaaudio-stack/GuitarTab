@@ -82,18 +82,23 @@ public final class ChordFollower: @unchecked Sendable {
     /// but a major third needs more, because the root's own 5th harmonic is one.
     public static var minorTrace: Float = 0.03
     public static var majorTrace: Float = 0.06
+    public static var pooledMajorTrace: Float = 0.04
 
-    static func withThird(_ chord: Chord?, frames: [PolyphonicFrame], style: AccidentalStyle) -> Chord? {
+    /// The pooled frame skips one-off readings, so the attack's strong root harmonics (the
+    /// 5th harmonic is a major third up) don't reach it; the raw average keeps a third that
+    /// shows only now and then. A minor third may come from either, a major third needs both.
+    static func withThird(_ chord: Chord?, pooled: PolyphonicFrame, frames: [PolyphonicFrame], style: AccidentalStyle) -> Chord? {
         guard let chord, chord.type.id == "5", !frames.isEmpty else { return chord }
-        // Averaged over every reading in the window, so a third that shows in only one or
-        // two readings (too few to make the pooled chord) still counts as a trace.
-        var w = [Float](repeating: 0, count: 12)
+        var raw = [Float](repeating: 0, count: 12)
         for f in frames {
             let top = f.notes.map(\.strength).max() ?? 1
-            for (i, v) in f.pitchClassStrengths.enumerated() { w[i] += v / max(top, 1e-6) / Float(frames.count) }
+            for (i, v) in f.pitchClassStrengths.enumerated() { raw[i] += v / max(top, 1e-6) / Float(frames.count) }
         }
+        let pool = pooled.pitchClassStrengths
         let root = chord.root.pitchClass
-        let major = w[(root + 4).value], minor = w[(root + 3).value]
+        let m3 = (root + 3).value, M3 = (root + 4).value
+        let minor = max(raw[m3], pool[m3])
+        let major = min(raw[M3] / majorTrace, pool[M3] / pooledMajorTrace) * majorTrace
         let id: String
         if minor >= minorTrace && minor >= 0.3 * major { id = "m" }
         else if major >= majorTrace && major >= 2 * minor { id = "maj" }
@@ -151,7 +156,7 @@ public final class ChordFollower: @unchecked Sendable {
         let pooled = Self.pooled(frames)
         let overtones = Self.faintFifths(pooled, sources: frames)
         let guesses = pooled.notes.count >= 3 ? ChordRecognizer.identify(pooled, style: style, limit: 6, lowestNote: lowestNote) : []
-        let guess = Self.withThird(Self.name(guesses, overtones: overtones, style: style), frames: frames, style: style)
+        let guess = Self.withThird(Self.name(guesses, overtones: overtones, style: style), pooled: pooled, frames: frames, style: style)
         if debug { print(String(format: "%.2f", time), pooled.notes.map { "\($0.midi):\(String(format: "%.2f", $0.strength))" }, guesses.prefix(3).map { "\($0.chord.symbol) \(String(format: "%.2f", $0.score))" }, overtones.map(\.value), guess?.symbol ?? "-") }
         if let guess { chords[guess.id] = guess }
         recent.append(guess?.id)
