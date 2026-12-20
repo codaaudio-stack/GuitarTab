@@ -11,6 +11,8 @@ struct LearnView: View {
     @State private var chord: Chord?
     @State private var voicing: Voicing?
     @State private var generation = 0
+    /// The listening target's own generation, to tell its "matched" apart from an old one.
+    @State private var targetGeneration = -1
     @State private var revealed = false
     @State private var stats = LearnStats()
     @State private var celebrating = false
@@ -64,7 +66,7 @@ struct LearnView: View {
             audio.acquire()
             deck.level = settings.learnLevel
             deck.style = settings.accidentalStyle
-            if chord == nil { advance() } else { audio.setChordTarget(chord) }
+            if chord == nil { advance() } else { targetGeneration = audio.setChordTarget(chord) }
         }
         .onDisappear {
             audio.setChordTarget(nil)
@@ -73,7 +75,7 @@ struct LearnView: View {
         .onChange(of: settings.learnLevel) { _, level in deck.level = level }
         .onChange(of: settings.tuningID) { _, _ in advance() }
         .onChange(of: audio.targetState.matched) { _, matched in
-            guard matched, audio.targetState.generation == generation else { return }
+            guard matched, audio.targetState.generation == targetGeneration, !celebrating else { return }
             succeeded(after: audio.targetState.secondsToMatch)
         }
         .onKeyPress(.rightArrow) { skip(); return .handled }
@@ -127,7 +129,7 @@ struct LearnView: View {
         let mine = generation
         chord = next
         voicing = nil
-        audio.setChordTarget(next)
+        targetGeneration = audio.setChordTarget(next)
         let tuning = settings.tuning
         Task {
             let found = await Task.detached(priority: .userInitiated) {

@@ -336,9 +336,12 @@ final class AudioMonitor {
     private(set) var targetState = ChordTargetTracker.State()
 
     /// Starts checking for a chord (nil stops).
-    func setChordTarget(_ chord: Chord?) {
-        chordTarget.setTarget(chord, lowestNote: settings.tuning.openNotes.min() ?? 40)
+    /// Returns the tracker's generation for this target, to match against `targetState.generation`.
+    @discardableResult
+    func setChordTarget(_ chord: Chord?) -> Int {
+        let generation = chordTarget.setTarget(chord, lowestNote: settings.tuning.openNotes.min() ?? 40)
         targetState = chordTarget.read()
+        return generation
     }
 
     // MARK: Listen-back
