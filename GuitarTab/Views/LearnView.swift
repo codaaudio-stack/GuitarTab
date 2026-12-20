@@ -292,33 +292,34 @@ private struct ChordCard: View {
                     HeartButton(on: favorites.contains(chord, voicing)) { favorites.toggle(chord, voicing) }
                         .help("Favorite this chord and shape")
                     Spacer()
-                    VStack(alignment: .trailing, spacing: 8) {
-                        Button(action: skip) {
-                            Label("Skip", systemImage: "forward.end")
-                                .frame(minWidth: 120)
+                    HStack(spacing: 8) {
+                        let prevName = previous?.chord.prettySymbol
+                        let prevLoved = previous.map { favorites.contains($0.chord, $0.voicing) } ?? false
+                        Button {
+                            if let previous { favorites.toggle(previous.chord, previous.voicing) }
+                        } label: {
+                            CardActionLabel(symbol: prevLoved ? "heart.fill" : "heart", title: "Favorite",
+                                            tint: prevLoved ? Theme.third : nil)
                         }
-                        .controlSize(.large)
-                        .help("Skip this chord (→)")
-                        Toggle(isOn: $holding) {
-                            Label(holding ? "Holding" : "Hold", systemImage: holding ? "pin.fill" : "pin")
-                                .frame(minWidth: 108)
+                        .buttonStyle(CardActionStyle())
+                        .disabled(previous == nil)
+                        .help(prevName.map { "Favorite \($0) in the shape it was shown" } ?? "Favorite the previous chord")
+                        Button(action: goBack) {
+                            CardActionLabel(symbol: "backward.end", title: prevName ?? "Previous")
                         }
-                        .toggleStyle(.button)
-                        .tint(Theme.accent)
+                        .buttonStyle(CardActionStyle())
+                        .disabled(previous == nil)
+                        .help(prevName.map { "Go back to \($0) (←)" } ?? "Go back to the chord before (←)")
+                        Button { holding.toggle() } label: {
+                            CardActionLabel(symbol: holding ? "pin.fill" : "pin", title: holding ? "Holding" : "Hold")
+                        }
+                        .buttonStyle(CardActionStyle(on: holding))
                         .help("Stay on this chord to practise it again and again. Reps on hold don't add to your streak.")
-                        if let previous {
-                            HStack(spacing: 6) {
-                                Button(action: goBack) {
-                                    Label("Previous: " + previous.chord.prettySymbol, systemImage: "backward.end")
-                                        .lineLimit(1)
-                                }
-                                .help("Go back to the chord before (←)")
-                                HeartButton(on: favorites.contains(previous.chord, previous.voicing), size: 15) {
-                                    favorites.toggle(previous.chord, previous.voicing)
-                                }
-                                .help("Favorite " + previous.chord.prettySymbol + " in the shape it was shown")
-                            }
+                        Button(action: skip) {
+                            CardActionLabel(symbol: "forward.end", title: "Skip")
                         }
+                        .buttonStyle(CardActionStyle())
+                        .help("Skip this chord (→)")
                     }
                 }
                 .animation(.spring(response: 0.35, dampingFraction: 0.8), value: chord.symbol)
@@ -375,6 +376,45 @@ private struct ChordCard: View {
                 .foregroundStyle(Theme.textSecondary)
                 .font(.system(size: 14, weight: .medium))
         }
+    }
+}
+
+/// Icon over a short title, centered, for the Learn card's row of actions.
+struct CardActionLabel: View {
+    let symbol: String
+    let title: String
+    var tint: Color? = nil
+
+    var body: some View {
+        VStack(spacing: 4) {
+            Image(systemName: symbol)
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(tint.map { AnyShapeStyle($0) } ?? AnyShapeStyle(.foreground))
+                .frame(height: 18)
+            Text(title)
+                .font(.system(size: 11, weight: .semibold))
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+        }
+        .frame(width: 64, height: 52)
+    }
+}
+
+/// The same rounded tile for every action on the Learn card; lit when on.
+struct CardActionStyle: ButtonStyle {
+    var on = false
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .foregroundStyle(on ? Theme.onAccent : Theme.controlText)
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(on ? Theme.accent : (configuration.isPressed ? Theme.controlHover : Theme.control)))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(on ? Color.clear : Theme.panelStroke, lineWidth: 1))
+            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .opacity(enabled ? 1 : 0.4)
+            .animation(.easeOut(duration: 0.15), value: on)
     }
 }
 
