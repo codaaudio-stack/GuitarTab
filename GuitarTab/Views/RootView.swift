@@ -59,18 +59,7 @@ struct RootView: View {
                 }
             }
         }
-        .toolbar {
-            ToolbarItem(placement: .principal) {
-                Picker("Page", selection: $page) {
-                    ForEach(TopPage.allCases) { p in
-                        Label(p.title, systemImage: p.symbol).tag(p)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .labelStyle(.titleAndIcon)
-                .frame(width: 280)
-            }
-        }
+        .modifier(PageSwitcherToolbar(page: $page))
         .modifier(PracticeToolbar(show: page == .practice))
         .onReceive(NotificationCenter.default.publisher(for: .layoutSnapshotSelect)) { note in
             guard let name = note.object as? String else { return }
@@ -260,6 +249,38 @@ struct FavoritesSidebarSection: View {
             }
             .confirmationDialog("Remove all \(favorites.items.count) favorite chords?", isPresented: $confirmClear) {
                 Button("Remove all", role: .destructive) { favorites.removeAll() }
+            }
+        }
+    }
+}
+
+/// The Practice / Sound Builder switch, at the leading edge of the toolbar so it lines up
+/// with the page title and panels below, inset the same as the pills on the right.
+struct PageSwitcherToolbar: ViewModifier {
+    @Binding var page: TopPage
+
+    private var picker: some View {
+        Picker("Page", selection: $page) {
+            ForEach(TopPage.allCases) { p in
+                Label(p.title, systemImage: p.symbol).tag(p)
+            }
+        }
+        .pickerStyle(.segmented)
+        .labelStyle(.titleAndIcon)
+        .labelsHidden()
+        .frame(width: 280)
+        .padding(.leading, 14)
+    }
+
+    func body(content: Content) -> some View {
+        if #available(macOS 26, *) {
+            content.toolbar {
+                ToolbarItem(placement: .navigation) { picker }
+                    .sharedBackgroundVisibility(.hidden)
+            }
+        } else {
+            content.toolbar {
+                ToolbarItem(placement: .navigation) { picker }
             }
         }
     }
