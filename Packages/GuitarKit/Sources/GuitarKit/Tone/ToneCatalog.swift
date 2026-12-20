@@ -12,7 +12,7 @@ public enum ToneBlockKind: String, Codable, CaseIterable, Sendable, Identifiable
         case .comp: return "Comp"
         case .drive: return "Boost / OD"
         case .amp: return "Amp"
-        case .cab: return "Cab"
+        case .cab: return "Cab + EQ"
         case .delay: return "Delay"
         case .reverb: return "Reverb"
         case .output: return "Output"
