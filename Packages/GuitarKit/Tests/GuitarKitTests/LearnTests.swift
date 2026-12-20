@@ -83,6 +83,31 @@ final class LearnTests: XCTestCase {
         XCTAssertFalse(track(d, target: d, holdoff: 1.8).matched)
     }
 
+    func testChordLeftRingingIsNotAccepted() {
+        // D strummed at 0.5 s; the target only appears at 0.9 s while it rings, and the
+        // player strums again at 2 s. Only the new strum counts.
+        let sr = 48000.0
+        let d = Chord(root: PitchClass(2), type: .named("maj"))
+        let midis = VoicingGenerator.voicings(for: d, tuning: .standard)[0].midiNotes(in: .standard)
+        let synth = GuitarSynth(sampleRate: sr)
+        let audio = synth.render(GuitarSynth.strum(midiNotes: midis, at: 0.5) + GuitarSynth.strum(midiNotes: midis, at: 2.0), duration: 3)
+        let analyzer = AudioAnalyzer(sampleRate: sr, lowestNote: 40)
+        analyzer.pitchEnabled = false
+        let tracker = ChordTargetTracker()
+        tracker.holdoff = 0.1
+        var acceptedAt: Double?
+        for event in analyzer.process(audio) {
+            guard case let .chord(frame, t) = event else { continue }
+            if t < 0.9 { continue }
+            if tracker.read().target == nil { tracker.setTarget(d, lowestNote: 40) }
+            tracker.process(frame, time: t)
+            if acceptedAt == nil, tracker.read().matched { acceptedAt = t }
+        }
+        print("ringing chord accepted at \(acceptedAt ?? -1)")
+        XCTAssertGreaterThan(acceptedAt ?? 0, 2.0)
+        XCTAssertLessThan(acceptedAt ?? 9, 2.5)
+    }
+
     func testParseChord() {
         XCTAssertEqual(parseChord("C#m7")?.symbol, "C#m7")
         XCTAssertEqual(parseChord("Dmaj7")?.type.id, "maj7")

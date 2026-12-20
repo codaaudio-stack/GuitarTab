@@ -104,10 +104,13 @@ public final class ChordTargetTracker: @unchecked Sendable {
         public var secondsToMatch: Double?
         /// True while something is sounding.
         public var playing = false
+
+        public init() {}
     }
 
-    /// Frames the chord must check out on in a row (≈ 23 ms each).
-    public var requiredFrames = 3
+    /// Frames the chord must check out on in a row (≈ 23 ms each). Five rides out the brief
+    /// moments where a string's overtone looks like an extra 7th.
+    public var requiredFrames = 5
     /// Ignore this long after a new target, so the previous chord ringing on can't count.
     public var holdoff = 0.3
 
@@ -118,6 +121,10 @@ public final class ChordTargetTracker: @unchecked Sendable {
     private var startTime: Double?
     private var lastHeard: [Int: Double] = [:]
     private var lastProblem: (missing: Set<PitchClass>, extra: Set<PitchClass>, bass: Bool, time: Double)?
+    /// Quietest level since listening started, and whether a new strum has been heard since.
+    /// A chord left ringing from before only fades, so it can never be accepted for the next one.
+    private var quietest: Float = .infinity
+    private var armed = false
 
     public init() {}
 
@@ -130,8 +137,13 @@ public final class ChordTargetTracker: @unchecked Sendable {
         startTime = nil
         lastHeard = [:]
         lastProblem = nil
-        state = State(generation: state.generation + 1, target: chord,
-                      missing: chord?.requiredPitchClasses ?? [])
+        quietest = .infinity
+        armed = false
+        var fresh = State()
+        fresh.generation = state.generation + 1
+        fresh.target = chord
+        fresh.missing = chord?.requiredPitchClasses ?? []
+        state = fresh
         return state.generation
     }
 
@@ -150,7 +162,12 @@ public final class ChordTargetTracker: @unchecked Sendable {
         guard !state.matched else { return }
         guard time - start >= holdoff else { return }
 
-        let hit = matcher.process(frame)
+        // Arm on a new strum: the level jumps well above the quietest point so far.
+        if !armed {
+            if frame.level > max(quietest * 2, 1e-4) { armed = true } else { quietest = min(quietest, frame.level) }
+        }
+        var hit = matcher.process(frame)
+        if !armed { hit = false }
         self.matcher = matcher
         // Remember chord tones heard over the last quarter second, so the display doesn't flicker.
         let present = ChordRecognizer.evidence(frame, tones: chord.pitchClasses, lowestNote: lowestNote)

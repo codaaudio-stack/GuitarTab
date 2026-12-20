@@ -54,10 +54,10 @@ final class RecordingReplayTests: XCTestCase {
             current = nil
         }
         // GUITARTAB_TARGETS="E,A,C,D,Dmaj7": for each listed chord, when Learn mode would have
-        // accepted it (ChordMatcher, 3 frames), as time ranges.
+        // accepted it (ChordMatcher, 5 frames), as time ranges.
         let targets: [Chord] = (ProcessInfo.processInfo.environment["GUITARTAB_TARGETS"] ?? "")
             .split(separator: ",").compactMap { parseChord(String($0).trimmingCharacters(in: .whitespaces)) }
-        var matchers = targets.map { ChordMatcher(target: $0, lowestNote: lowestNote, requiredFrames: 3) }
+        var matchers = targets.map { ChordMatcher(target: $0, lowestNote: lowestNote, requiredFrames: 5) }
         var spans: [[(Double, Double)]] = targets.map { _ in [] }
         var offset = 0
         while offset < samples.count {
