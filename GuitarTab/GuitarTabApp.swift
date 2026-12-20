@@ -9,6 +9,7 @@ struct GuitarTabApp: App {
     @State private var tones: ToneLibrary
     @State private var favorites = Favorites()
     @State private var learn = LearnSession()
+    @State private var improvise = ImproviseSession()
     @State private var impulses: IRLibrary
 
     init() {
@@ -37,6 +38,7 @@ struct GuitarTabApp: App {
                 .environment(tones)
                 .environment(favorites)
                 .environment(learn)
+                .environment(improvise)
                 .environment(impulses)
                 .onChange(of: listeningSettings) { audio.settingsChanged() }
                 .frame(minWidth: 1320, minHeight: 880)

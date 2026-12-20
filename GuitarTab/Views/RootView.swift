@@ -59,7 +59,7 @@ struct RootView: View {
                 }
             }
         }
-        .modifier(PageSwitcherToolbar(page: $page))
+        .modifier(TopToolbar(page: $page))
         .onReceive(NotificationCenter.default.publisher(for: .layoutSnapshotSelect)) { note in
             guard let name = note.object as? String else { return }
             if name == "sound" { page = .sound; return }
@@ -106,8 +106,7 @@ struct PracticeView: View {
                     switch section ?? .chords {
                     case .chords: ChordBrowserView()
                     case .learn: LearnView()
-                    case .improvise: ModePlaceholderView(section: .improvise, phase: 5,
-                                                         detail: "Hears the chord you play and suggests 8 musical next chords: 4 basic and 4 advanced.")
+                    case .improvise: ImproviseView()
                     case .scales: ModePlaceholderView(section: .scales, phase: 4,
                                                       detail: "Pick any scale and a fret range. Notes glow as you play them, then repeat or move to the next range.")
                     case .tuner: TunerView()
@@ -116,8 +115,6 @@ struct PracticeView: View {
                 .transition(.opacity)
             }
             .animation(.easeInOut(duration: 0.2), value: section)
-            // On the detail column, so the pills take its trailing edge.
-            .modifier(PracticeToolbar(show: true))
         }
     }
 }
@@ -255,9 +252,10 @@ struct FavoritesSidebarSection: View {
     }
 }
 
-/// The Practice / Sound Builder switch, at the leading edge of the toolbar so it lines up
-/// with the page title and panels below, inset the same as the pills on the right.
-struct PageSwitcherToolbar: ViewModifier {
+/// The top bar: the Practice / Sound Builder switch at the leading edge, lined up with the
+/// page title below, and on the practice pages your input and listen back at the right.
+/// One toolbar with a flexible spacer between, so the pills keep to the trailing edge.
+struct TopToolbar: ViewModifier {
     @Binding var page: TopPage
 
     private var picker: some View {
@@ -279,31 +277,16 @@ struct PageSwitcherToolbar: ViewModifier {
             content.toolbar {
                 ToolbarItem(placement: .navigation) { picker }
                     .sharedBackgroundVisibility(.hidden)
-            }
-        } else {
-            content.toolbar {
-                ToolbarItem(placement: .navigation) { picker }
-            }
-        }
-    }
-}
-
-/// The practice pages' toolbar: your input on the left, listen back on the right, inset from
-/// the window edge like the panels below.
-struct PracticeToolbar: ViewModifier {
-    let show: Bool
-
-    func body(content: Content) -> some View {
-        if #available(macOS 26, *) {
-            content.toolbar {
-                if show {
-                    ToolbarItem(placement: .primaryAction) { ToolbarStatus() }
+                ToolbarSpacer(.flexible)
+                if page == .practice {
+                    ToolbarItem(placement: .automatic) { ToolbarStatus() }
                         .sharedBackgroundVisibility(.hidden)
                 }
             }
         } else {
             content.toolbar {
-                if show {
+                ToolbarItem(placement: .navigation) { picker }
+                if page == .practice {
                     ToolbarItem(placement: .automatic) { ToolbarStatus() }
                 }
             }

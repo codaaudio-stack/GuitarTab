@@ -361,6 +361,19 @@ final class AudioMonitor {
         chordTarget.setShape(notes)
     }
 
+    // MARK: Chord follower (Improvise mode)
+
+    /// Names each chord the player strums, on the analysis thread.
+    @ObservationIgnored let chordFollower = ChordFollower(enabled: false)
+    private(set) var followState = ChordFollower.State()
+
+    /// Starts or stops naming strummed chords. Keeps the sequence counting, so a page that
+    /// comes back doesn't mistake an old chord for a new one.
+    func followChords(_ on: Bool) {
+        chordFollower.setEnabled(on, lowestNote: settings.tuning.openNotes.min() ?? 40)
+        followState = chordFollower.read()
+    }
+
     // MARK: Listen-back
 
     /// Output route chosen for the active output device: first channel and stereo.
@@ -483,7 +496,11 @@ final class AudioMonitor {
             channelLevels = Array(repeating: -120, count: format.channels)
             let worker = AnalysisWorker(engine: engine, config: config(sampleRate: format.sampleRate))
             let tracker = chordTarget
-            worker.onChordFrame = { frame, time in tracker.process(frame, time: time) }
+            let follower = chordFollower
+            worker.onChordFrame = { frame, time in
+                tracker.process(frame, time: time)
+                follower.process(frame, time: time)
+            }
             worker.start()
             self.worker = worker
             status = .running
@@ -583,6 +600,8 @@ final class AudioMonitor {
         }
         let target = chordTarget.read()
         if target != targetState { targetState = target }
+        let follow = chordFollower.read()
+        if follow != followState { followState = follow }
         pumpRecording()
 
         if findingGuitar, let started = findStarted {

@@ -32,7 +32,7 @@ public final class ChordFollower: @unchecked Sendable {
     private var armedAt: Double = 0
     private var chords: [String: Chord] = [:]
 
-    public init() {}
+    public init(enabled: Bool = true) { self.enabled = enabled }
 
     /// A strummed guitar rings with overtones (a D string's third harmonic is an A), which can
     /// tip a plain G into Gadd9. When a chord made of a subset of the top guess's tones, with the
@@ -93,6 +93,18 @@ public final class ChordFollower: @unchecked Sendable {
         return state
     }
 
+    private var enabled = false
+
+    /// Turns following on or off; either way it starts fresh.
+    public func setEnabled(_ on: Bool, lowestNote: Int? = nil) {
+        lock.lock(); defer { lock.unlock() }
+        enabled = on
+        if let lowestNote { self.lowestNote = lowestNote }
+        let sequence = state.sequence
+        state = State(); state.sequence = sequence
+        armed = true; armedAt = 0; quietest = .infinity; recent = []; frames = []; chords = [:]
+    }
+
     public func reset() {
         lock.lock(); defer { lock.unlock() }
         state = State(); armed = true; armedAt = 0; quietest = .infinity; recent = []; frames = []; chords = [:]
@@ -100,6 +112,7 @@ public final class ChordFollower: @unchecked Sendable {
 
     public func process(_ frame: PolyphonicFrame, time: Double) {
         lock.lock(); defer { lock.unlock() }
+        guard enabled else { return }
         // A new strum: the level jumps well above the quietest point since the last chord.
         if !armed {
             if frame.level > max(quietest * 2, 1e-4) { armed = true; recent = []; frames = []; armedAt = time } else { quietest = min(quietest, frame.level) }

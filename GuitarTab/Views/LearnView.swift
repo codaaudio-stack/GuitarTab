@@ -548,7 +548,7 @@ private struct LearnControls: View {
 }
 
 /// One stat: value, label and a small note, in the same rounded tile as the card's buttons.
-private struct StatTile: View {
+struct StatTile: View {
     let value: String
     let label: String
     let note: String
