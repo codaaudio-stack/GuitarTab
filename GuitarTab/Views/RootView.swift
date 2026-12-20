@@ -258,44 +258,51 @@ struct FavoritesSidebarSection: View {
 
 /// The top bar: the Practice / Sound Builder switch at the leading edge, lined up with the
 /// page title, and on the practice pages your input and listen back at the trailing edge.
-/// Attached to the page itself (the split view's detail column on practice pages): attached
-/// outside the split view, macOS packed the pills in next to the switch.
+/// macOS packs leading and action items together, so switch and pills are one item as wide
+/// as the page's content, with a spacer between: what's drawn is also what's clickable.
 struct TopToolbar: ViewModifier {
     @Binding var page: TopPage
     let showPills: Bool
+    @State private var contentWidth: CGFloat = 0
 
-    private var picker: some View {
-        Picker("Page", selection: $page) {
-            ForEach(TopPage.allCases) { p in
-                Label(p.title, systemImage: p.symbol).tag(p)
+    /// The pages' content is inset 28 pt on both sides.
+    private static let inset: CGFloat = 28
+
+    private var bar: some View {
+        HStack(spacing: 0) {
+            Picker("Page", selection: $page) {
+                ForEach(TopPage.allCases) { p in
+                    Label(p.title, systemImage: p.symbol).tag(p)
+                }
+            }
+            .pickerStyle(.segmented)
+            .labelStyle(.titleAndIcon)
+            .labelsHidden()
+            .frame(width: 280)
+            if showPills {
+                Spacer(minLength: 16)
+                ToolbarStatus()
             }
         }
-        .pickerStyle(.segmented)
-        .labelStyle(.titleAndIcon)
-        .labelsHidden()
-        .frame(width: 280)
-        // The toolbar's own leading inset puts the item ~30 pt right of the page title.
+        .frame(width: showPills ? max(contentWidth - 2 * Self.inset, 600) : 280)
+        // The toolbar's own leading inset puts the item ~12 pt right of the page title.
         .padding(.leading, -12)
     }
 
     func body(content: Content) -> some View {
-        if #available(macOS 26, *) {
-            content.toolbar {
-                ToolbarItem(placement: .navigation) { picker }
-                    .sharedBackgroundVisibility(.hidden)
-                if showPills {
-                    ToolbarItem(placement: .primaryAction) { ToolbarStatus() }
+        Group {
+            if #available(macOS 26, *) {
+                content.toolbar {
+                    ToolbarItem(placement: .navigation) { bar }
                         .sharedBackgroundVisibility(.hidden)
                 }
-            }
-        } else {
-            content.toolbar {
-                ToolbarItem(placement: .navigation) { picker }
-                if showPills {
-                    ToolbarItem(placement: .primaryAction) { ToolbarStatus() }
+            } else {
+                content.toolbar {
+                    ToolbarItem(placement: .navigation) { bar }
                 }
             }
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { contentWidth = $0 }
     }
 }
 
@@ -305,7 +312,6 @@ struct ToolbarStatus: View {
             ToolbarInputPill()
             ListenBackControl()
         }
-        .padding(.trailing, 20)
     }
 }
 
