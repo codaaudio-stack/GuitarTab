@@ -168,6 +168,21 @@ final class LearnTests: XCTestCase {
         }
     }
 
+    func testShapesSpreadUpTheNeckWithTheSlider() {
+        let voicings = VoicingGenerator.voicings(for: Chord(root: PitchClass(1), type: .named("m")), tuning: .standard)
+        func regions(_ level: Double) -> [Int: Int] {
+            var deck = LearnDeck(level: level, seed: 11)
+            var counts: [Int: Int] = [:]
+            for _ in 0..<400 { counts[min(3, max(0, voicings[deck.voicingIndex(for: voicings)].baseFret - 1) / 4), default: 0] += 1 }
+            return counts
+        }
+        let basic = regions(0), advanced = regions(1)
+        print("C#m shape regions: basic \(basic) advanced \(advanced)")
+        XCTAssertGreaterThan(Double(basic[0] ?? 0) / 400, 0.9)
+        XCTAssertGreaterThanOrEqual(advanced.count, 3)
+        XCTAssertLessThan(Double(advanced[0] ?? 0) / 400, 0.4)
+    }
+
     func testParseChord() {
         XCTAssertEqual(parseChord("C#m7")?.symbol, "C#m7")
         XCTAssertEqual(parseChord("Dmaj7")?.type.id, "maj7")

@@ -73,6 +73,22 @@ public struct LearnDeck: Sendable {
         return Int(rng.unit() * Double(choices)) % choices
     }
 
+    /// Which voicing to show, from voicings sorted easiest first. At the basic end, the easiest
+    /// shape near the nut; further up, shapes from all over the neck (open, 5th, 9th and 12th
+    /// position), each region's easier shapes first.
+    public mutating func voicingIndex(for voicings: [Voicing]) -> Int {
+        guard voicings.count > 1 else { return 0 }
+        func region(_ v: Voicing) -> Int { min(3, max(0, v.baseFret - 1) / 4) }
+        var byRegion: [Int: [Int]] = [:]
+        for (i, v) in voicings.enumerated() { byRegion[region(v), default: []].append(i) }
+        // Higher up the neck gets likelier as the slider moves; at Advanced every region is even.
+        let spread = 3.0 * (1 - level)
+        let regions = byRegion.keys.sorted().map { ($0, exp(-Double($0) * spread)) }
+        let chosen = byRegion[pick(regions)] ?? [0]
+        let choices = min(chosen.count, 1 + Int(level * 3))
+        return chosen[Int(rng.unit() * Double(choices)) % choices]
+    }
+
     private mutating func pick<T>(_ weighted: [(T, Double)]) -> T {
         let total = weighted.reduce(0) { $0 + $1.1 }
         var x = rng.unit() * total

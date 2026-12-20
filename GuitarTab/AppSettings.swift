@@ -45,6 +45,8 @@ final class AppSettings {
     var learnLevel: Double { didSet { defaults.set(learnLevel, forKey: Keys.learnLevel) } }
     /// Learn mode shows the shape; off = name only, to test yourself.
     var learnShowShape: Bool { didSet { defaults.set(learnShowShape, forKey: Keys.learnShowShape) } }
+    /// Learn mode's Level Up: every 10 in a streak nudges the mix toward Advanced.
+    var learnLevelUp: Bool { didSet { defaults.set(learnLevelUp, forKey: Keys.learnLevelUp) } }
 
     var tuning: Tuning { Tuning.preset(id: tuningID) ?? .standard }
 
@@ -67,6 +69,7 @@ final class AppSettings {
         outputRoutes = defaults.dictionary(forKey: Keys.outputRoutes) as? [String: Int] ?? [:]
         learnLevel = defaults.object(forKey: Keys.learnLevel) as? Double ?? 0.15
         learnShowShape = defaults.object(forKey: Keys.learnShowShape) as? Bool ?? true
+        learnLevelUp = defaults.object(forKey: Keys.learnLevelUp) as? Bool ?? false
     }
 
     private enum Keys {
@@ -86,5 +89,6 @@ final class AppSettings {
         static let outputRoutes = "outputRoutes"
         static let learnLevel = "learnLevel"
         static let learnShowShape = "learnShowShape"
+        static let learnLevelUp = "learnLevelUp"
     }
 }

@@ -35,7 +35,8 @@ struct LearnView: View {
             default:
                 HStack(alignment: .top, spacing: 18) {
                     ChordCard(chord: session.chord, voicing: session.voicing, previous: session.previous, state: audio.targetState,
-                              celebrating: session.celebrating, holding: Bindable(session).holding,
+                              celebrating: session.celebrating, leveledUp: session.leveledUp,
+                              holding: Bindable(session).holding,
                               skip: skip, goBack: goBack)
                         .frame(maxWidth: .infinity)
                         .frame(height: 250)
@@ -140,6 +141,7 @@ struct LearnView: View {
 
     private func show(_ next: Chord, voicing shape: Voicing?) {
         session.celebrating = false
+        session.leveledUp = false
         session.revealed = false
         session.generation += 1
         let mine = session.generation
@@ -155,7 +157,7 @@ struct LearnView: View {
             guard mine == session.generation else { return }
             // Some chords have no playable shape in a tuning; pick another.
             guard !found.isEmpty else { session.chord = nil; advance(); return }
-            let index = session.deck.voicingIndex(count: found.count)
+            let index = session.deck.voicingIndex(for: found)
             withAnimation(.spring(response: 0.4, dampingFraction: 0.85)) { session.voicing = found[index] }
             audio.setChordShape(found[index])
         }
@@ -171,6 +173,10 @@ struct LearnView: View {
 
     /// Clears this session's counts and deals a new chord. The personal best stays.
     private func startFresh() {
+        if let start = session.levelUpStart {
+            withAnimation { settings.learnLevel = start }
+            session.levelUpStart = nil
+        }
         session.stats = LearnStats()
         session.previous = nil
         session.chord = nil
@@ -203,6 +209,13 @@ struct LearnView: View {
         session.stats.streak += 1
         session.stats.best = max(session.stats.best, session.stats.streak)
         session.recordStreak()
+        if settings.learnLevelUp, session.stats.streak % 10 == 0, settings.learnLevel < 1 {
+            if session.levelUpStart == nil { session.levelUpStart = settings.learnLevel }
+            withAnimation(.spring(response: 0.6, dampingFraction: 0.8)) {
+                settings.learnLevel = min(1, settings.learnLevel + 0.05)
+            }
+            session.leveledUp = true
+        }
         Task {
             try? await Task.sleep(for: .milliseconds(1100))
             guard mine == session.generation else { return }
@@ -227,6 +240,10 @@ final class LearnSession {
     var celebrating = false
     /// Hold: stay on this chord after playing it right, to practise it again and again.
     var holding = false
+    /// Where the mix slider was before Level Up first moved it; Start fresh goes back there.
+    var levelUpStart: Double?
+    /// Shown with the celebration after a Level Up step.
+    var leveledUp = false
     /// The chord before this one, with the shape it was shown in.
     var previous: (chord: Chord, voicing: Voicing?)?
     /// Longest streak ever.
@@ -266,6 +283,7 @@ private struct ChordCard: View {
     let previous: (chord: Chord, voicing: Voicing?)?
     let state: ChordTargetTracker.State
     let celebrating: Bool
+    let leveledUp: Bool
     @Binding var holding: Bool
     let skip: () -> Void
     let goBack: () -> Void
@@ -349,9 +367,16 @@ private struct ChordCard: View {
     @ViewBuilder private func feedback(_ chord: Chord) -> some View {
         let style = settings.accidentalStyle
         if celebrating {
-            Label(state.secondsToMatch.map { String(format: "Nice! %.1f s", $0) } ?? "Nice!", systemImage: "checkmark.circle.fill")
-                .foregroundStyle(Theme.fifth)
-                .font(.system(size: 16, weight: .bold))
+            HStack(spacing: 14) {
+                Label(state.secondsToMatch.map { String(format: "Nice! %.1f s", $0) } ?? "Nice!", systemImage: "checkmark.circle.fill")
+                    .foregroundStyle(Theme.fifth)
+                if leveledUp {
+                    Label("Level up!", systemImage: "arrow.up.circle.fill")
+                        .foregroundStyle(Theme.accent)
+                        .transition(.scale.combined(with: .opacity))
+                }
+            }
+            .font(.system(size: 16, weight: .bold))
         } else if !state.playing {
             Label("Play it when you're ready", systemImage: "waveform")
                 .foregroundStyle(Theme.textSecondary)
@@ -488,9 +513,17 @@ private struct LearnControls: View {
                     Text("Advanced").font(.system(size: 11)).foregroundStyle(Theme.textTertiary)
                 }
             }
-            Toggle("Show the shape", isOn: Bindable(settings).learnShowShape)
-                .toggleStyle(.switch)
-                .help("Turn off to test yourself on the chord name alone")
+            HStack(spacing: 0) {
+                Toggle("Show the shape", isOn: Bindable(settings).learnShowShape)
+                    .help("Turn off to test yourself on the chord name alone")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Toggle("Level Up Mode", isOn: Bindable(settings).learnLevelUp)
+                    .help("Every 10 in a row moves the chord mix a step toward Advanced")
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+            }
+            .toggleStyle(.switch)
+            .controlSize(.small)
+            .font(.system(size: 12.5, weight: .medium))
             HStack(spacing: 8) {
                 StatTile(value: "\(stats.streak)", label: "Streak",
                          note: "Best \(personalBest)", noteColor: Theme.fifth)
