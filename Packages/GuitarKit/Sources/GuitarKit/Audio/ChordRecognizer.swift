@@ -224,7 +224,7 @@ public struct ChordMatcher: Sendable {
     /// Most of the window a wrong note may show up in.
     public static let windowWrong = 0.2
     /// Most of the window a note outside the shape may show up on the low strings.
-    public static let windowStray = 0.1
+    public static let windowStray = 0.05
     /// Most of the window a faint note outside the chord may ring in.
     public static let windowFaint = 0.4
     /// Share of the window a string must be heard in before its overtones are excused.
