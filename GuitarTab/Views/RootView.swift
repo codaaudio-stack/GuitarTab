@@ -269,7 +269,8 @@ struct PageSwitcherToolbar: ViewModifier {
         .labelStyle(.titleAndIcon)
         .labelsHidden()
         .frame(width: 280)
-        .padding(.leading, 14)
+        // The toolbar's own leading inset puts the item ~30 pt right of the page title.
+        .padding(.leading, -16)
     }
 
     func body(content: Content) -> some View {
@@ -295,6 +296,8 @@ struct PracticeToolbar: ViewModifier {
         if #available(macOS 26, *) {
             content.toolbar {
                 if show {
+                    // Keeps the pills at the right edge now that the page switch sits at the left.
+                    ToolbarSpacer(.flexible)
                     ToolbarItem(placement: .primaryAction) { ToolbarStatus() }
                         .sharedBackgroundVisibility(.hidden)
                 }
@@ -302,7 +305,7 @@ struct PracticeToolbar: ViewModifier {
         } else {
             content.toolbar {
                 if show {
-                    ToolbarItem(placement: .primaryAction) { ToolbarStatus() }
+                    ToolbarItem(placement: .automatic) { ToolbarStatus() }
                 }
             }
         }
