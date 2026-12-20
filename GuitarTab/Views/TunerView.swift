@@ -307,7 +307,7 @@ struct InputBadge: View {
     }
 }
 
-private struct MicrophoneDeniedPanel: View {
+struct MicrophoneDeniedPanel: View {
     @Environment(AudioMonitor.self) private var audio
 
     var body: some View {
@@ -326,7 +326,7 @@ private struct MicrophoneDeniedPanel: View {
     }
 }
 
-private struct MessagePanel: View {
+struct MessagePanel: View {
     let symbol: String
     let title: String
     let detail: String

@@ -104,8 +104,7 @@ struct PracticeView: View {
                 Group {
                     switch section ?? .chords {
                     case .chords: ChordBrowserView()
-                    case .learn: ModePlaceholderView(section: .learn, phase: 3,
-                                                     detail: "Shows a random chord, listens, and moves on when you play it right. A slider sets the mix from basic to deep, unusual chords.")
+                    case .learn: LearnView()
                     case .improvise: ModePlaceholderView(section: .improvise, phase: 5,
                                                          detail: "Hears the chord you play and suggests 8 musical next chords: 4 basic and 4 advanced.")
                     case .scales: ModePlaceholderView(section: .scales, phase: 4,

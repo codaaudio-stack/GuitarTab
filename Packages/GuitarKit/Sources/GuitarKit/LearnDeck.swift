@@ -1,0 +1,180 @@
+import Foundation
+
+/// Picks the next chord for Learn mode from every chord type, mixed by a Basic ↔ Advanced level.
+///
+/// - Level 0 is nearly all basic chords (mostly major and minor) on open-chord-friendly roots.
+/// - Level 1 leans on advanced and exotic types, any root, and adds inversions and slash chords.
+/// - Anything in between blends the tiers smoothly, so every chord type can still turn up.
+public struct LearnDeck: Sendable {
+    /// 0 = basic, 1 = advanced.
+    public var level: Double
+    public var style: AccidentalStyle
+    private var rng: SplitMix
+
+    public init(level: Double, style: AccidentalStyle = .sharps, seed: UInt64 = UInt64.random(in: 0...UInt64.max)) {
+        self.level = min(max(level, 0), 1)
+        self.style = style
+        rng = SplitMix(seed: seed)
+    }
+
+    /// How likely each tier is at a level (they sum to 1).
+    public static func tierWeights(level: Double) -> [ChordTier: Double] {
+        let centre = 3 * min(max(level, 0), 1)
+        var w: [ChordTier: Double] = [:]
+        for tier in ChordTier.allCases {
+            let d = Double(tier.rawValue - 1) - centre
+            w[tier] = exp(-d * d / (2 * 0.55 * 0.55))
+        }
+        let total = w.values.reduce(0, +)
+        return w.mapValues { $0 / total }
+    }
+
+    /// Share of chords given an inversion or slash bass at a level.
+    public static func slashShare(level: Double) -> Double { 0.35 * max(0, (level - 0.5) / 0.5) }
+
+    /// The next chord, never the same as `previous`.
+    public mutating func next(after previous: Chord? = nil) -> Chord {
+        for _ in 0..<20 {
+            let chord = draw()
+            if chord.id != previous?.id { return chord }
+        }
+        return draw()
+    }
+
+    private mutating func draw() -> Chord {
+        // Tier, then type within the tier.
+        let tierWeights = Self.tierWeights(level: level)
+        let tier = pick(ChordTier.allCases.map { ($0, tierWeights[$0] ?? 0) })
+        let types = ChordType.all.filter { $0.tier == tier }
+        let type = pick(types.map { t in
+            // At the basic end, plain major and minor come up most.
+            let common = ["maj", "m"].contains(t.id) ? 1 + 2 * (1 - level) : 1
+            return (t, common)
+        })
+        // Roots: open-chord keys first while learning the basics.
+        let friendly: [Int: Double] = [0: 3, 2: 3, 4: 3, 7: 3, 9: 3, 5: 2, 11: 2]
+        let openBias = max(0, 1 - level / 0.5)
+        let root = PitchClass(pick((0..<12).map { ($0, 1 + ((friendly[$0] ?? 1) - 1) * openBias) }))
+        var chord = Chord(root: root, type: type, style: style)
+        // Inversions and slash chords at the advanced end.
+        if type.intervals.count <= 4, rng.unit() < Self.slashShare(level: level) {
+            let others = chord.notes.map(\.pitchClass).filter { $0 != root }
+            if !others.isEmpty {
+                chord = chord.withBass(others[Int(rng.unit() * Double(others.count)) % others.count], style: style)
+            }
+        }
+        return chord
+    }
+
+    /// Which voicing to show: the easiest at the basic end, one of the first few later on.
+    public mutating func voicingIndex(count: Int) -> Int {
+        guard count > 1 else { return 0 }
+        let choices = min(count, 1 + Int(level * 4))
+        return Int(rng.unit() * Double(choices)) % choices
+    }
+
+    private mutating func pick<T>(_ weighted: [(T, Double)]) -> T {
+        let total = weighted.reduce(0) { $0 + $1.1 }
+        var x = rng.unit() * total
+        for (item, w) in weighted {
+            x -= w
+            if x < 0 { return item }
+        }
+        return weighted[weighted.count - 1].0
+    }
+}
+
+/// Follows the live chord frames against the chord the player was asked for. The analysis
+/// thread feeds frames; the screen reads the latest state. Thread-safe.
+public final class ChordTargetTracker: @unchecked Sendable {
+    public struct State: Equatable, Sendable {
+        /// Changes with every new target, so the screen can tell states apart.
+        public var generation = 0
+        public var target: Chord?
+        /// Chord tones heard recently (played notes, not overtones).
+        public var heard: Set<PitchClass> = []
+        /// Required chord tones not heard.
+        public var missing: Set<PitchClass> = []
+        /// Wrong notes heard.
+        public var extra: Set<PitchClass> = []
+        public var bassMatches = true
+        /// True once the chord has been played correctly; stays true until the next target.
+        public var matched = false
+        /// Seconds from when listening started to the correct chord.
+        public var secondsToMatch: Double?
+        /// True while something is sounding.
+        public var playing = false
+    }
+
+    /// Frames the chord must check out on in a row (≈ 23 ms each).
+    public var requiredFrames = 3
+    /// Ignore this long after a new target, so the previous chord ringing on can't count.
+    public var holdoff = 0.3
+
+    private let lock = NSLock()
+    private var state = State()
+    private var matcher: ChordMatcher?
+    private var lowestNote = 40
+    private var startTime: Double?
+    private var lastHeard: [Int: Double] = [:]
+    private var lastProblem: (missing: Set<PitchClass>, extra: Set<PitchClass>, bass: Bool, time: Double)?
+
+    public init() {}
+
+    /// Starts listening for a chord (nil stops). Returns the new generation.
+    @discardableResult
+    public func setTarget(_ chord: Chord?, lowestNote: Int) -> Int {
+        lock.lock(); defer { lock.unlock() }
+        self.lowestNote = lowestNote
+        matcher = chord.map { ChordMatcher(target: $0, lowestNote: lowestNote, requiredFrames: requiredFrames) }
+        startTime = nil
+        lastHeard = [:]
+        lastProblem = nil
+        state = State(generation: state.generation + 1, target: chord,
+                      missing: chord?.requiredPitchClasses ?? [])
+        return state.generation
+    }
+
+    public func read() -> State {
+        lock.lock(); defer { lock.unlock() }
+        return state
+    }
+
+    /// Feeds one chord frame. `time` is the stream time in seconds. Call from the analysis thread.
+    public func process(_ frame: PolyphonicFrame, time: Double) {
+        lock.lock(); defer { lock.unlock() }
+        guard var matcher, let chord = state.target else { return }
+        if startTime == nil { startTime = time }
+        let start = startTime ?? time
+        state.playing = !frame.notes.isEmpty
+        guard !state.matched else { return }
+        guard time - start >= holdoff else { return }
+
+        let hit = matcher.process(frame)
+        self.matcher = matcher
+        // Remember chord tones heard over the last quarter second, so the display doesn't flicker.
+        let present = ChordRecognizer.evidence(frame, tones: chord.pitchClasses, lowestNote: lowestNote)
+        for pc in present.keys where chord.pitchClasses.contains(pc) { lastHeard[pc.value] = time }
+        state.heard = Set(lastHeard.filter { time - $0.value < 0.25 }.keys.map(PitchClass.init))
+        if let check = matcher.lastCheck, !frame.notes.isEmpty {
+            // Only show a problem that lasts a few frames, not the smear of a strum.
+            if let last = lastProblem, last.missing == check.missing, last.extra == check.extra, last.bass == check.bassMatches {
+                if time - last.time > 0.08 {
+                    state.missing = check.missing
+                    state.extra = check.extra
+                    state.bassMatches = check.bassMatches
+                }
+            } else {
+                lastProblem = (check.missing, check.extra, check.bassMatches, time)
+            }
+        }
+        if hit {
+            state.matched = true
+            state.missing = []
+            state.extra = []
+            state.bassMatches = true
+            state.heard = chord.pitchClasses
+            state.secondsToMatch = time - start
+        }
+    }
+}

@@ -329,6 +329,18 @@ final class AudioMonitor {
         }
     }
 
+    // MARK: Chord target (Learn mode)
+
+    /// Checks live playing against the chord on screen, on the analysis thread.
+    @ObservationIgnored let chordTarget = ChordTargetTracker()
+    private(set) var targetState = ChordTargetTracker.State()
+
+    /// Starts checking for a chord (nil stops).
+    func setChordTarget(_ chord: Chord?) {
+        chordTarget.setTarget(chord, lowestNote: settings.tuning.openNotes.min() ?? 40)
+        targetState = chordTarget.read()
+    }
+
     // MARK: Listen-back
 
     /// Output route chosen for the active output device: first channel and stereo.
@@ -450,6 +462,8 @@ final class AudioMonitor {
             activeDevice = device
             channelLevels = Array(repeating: -120, count: format.channels)
             let worker = AnalysisWorker(engine: engine, config: config(sampleRate: format.sampleRate))
+            let tracker = chordTarget
+            worker.onChordFrame = { frame, time in tracker.process(frame, time: time) }
             worker.start()
             self.worker = worker
             status = .running
@@ -547,6 +561,8 @@ final class AudioMonitor {
             let latest = worker.read()
             if latest != heard { heard = latest }
         }
+        let target = chordTarget.read()
+        if target != targetState { targetState = target }
         pumpRecording()
 
         if findingGuitar, let started = findStarted {

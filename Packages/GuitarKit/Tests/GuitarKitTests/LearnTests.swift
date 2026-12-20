@@ -1,0 +1,92 @@
+import XCTest
+@testable import GuitarKit
+
+final class LearnTests: XCTestCase {
+    func testDeckFollowsTheSlider() {
+        func tierShares(_ level: Double) -> [ChordTier: Double] {
+            var deck = LearnDeck(level: level, seed: 7)
+            var counts: [ChordTier: Int] = [:]
+            var previous: Chord?
+            for _ in 0..<4000 {
+                let c = deck.next(after: previous)
+                XCTAssertNotEqual(c.id, previous?.id)
+                previous = c
+                counts[c.type.tier, default: 0] += 1
+            }
+            return counts.mapValues { Double($0) / 4000 }
+        }
+        let basic = tierShares(0), middle = tierShares(0.5), advanced = tierShares(1)
+        print("level 0: \(basic)\nlevel 0.5: \(middle)\nlevel 1: \(advanced)")
+        XCTAssertGreaterThan(basic[.basic] ?? 0, 0.8)
+        XCTAssertGreaterThan((advanced[.advanced] ?? 0) + (advanced[.exotic] ?? 0), 0.8)
+        XCTAssertGreaterThan(middle[.intermediate] ?? 0, 0.25)
+        XCTAssertGreaterThan(middle[.advanced] ?? 0, 0.25)
+    }
+
+    func testEveryTypeCanComeUpAtSomeLevel() {
+        var seen = Set<String>()
+        for level in stride(from: 0.0, through: 1.0, by: 0.25) {
+            var deck = LearnDeck(level: level, seed: UInt64(level * 100) + 1)
+            for _ in 0..<3000 { seen.insert(deck.next().type.id) }
+        }
+        XCTAssertEqual(seen.count, ChordType.all.count, "missing: \(Set(ChordType.all.map(\.id)).subtracting(seen))")
+    }
+
+    func testSlashChordsOnlyAtTheAdvancedEnd() {
+        var low = LearnDeck(level: 0.3, seed: 3), high = LearnDeck(level: 1, seed: 3)
+        XCTAssertEqual((0..<1000).filter { _ in low.next().bass != nil }.count, 0)
+        let slash = (0..<1000).filter { _ in high.next().bass != nil }.count
+        XCTAssertGreaterThan(slash, 100)
+    }
+
+    /// Strums a voicing through the synth and the analyzer and feeds the tracker.
+    func track(_ played: Chord, target: Chord, holdoff: Double = 0.3) -> ChordTargetTracker.State {
+        let sr = 48000.0
+        let voicing = VoicingGenerator.voicings(for: played, tuning: .standard)[0]
+        var synth = GuitarSynth(sampleRate: sr)
+        let notes = GuitarSynth.strum(midiNotes: voicing.midiNotes(in: .standard), at: 0.5)
+        let audio = synth.render(notes, duration: 1.6)
+        let analyzer = AudioAnalyzer(sampleRate: sr, lowestNote: 40)
+        analyzer.pitchEnabled = false
+        let tracker = ChordTargetTracker()
+        tracker.holdoff = holdoff
+        tracker.setTarget(target, lowestNote: 40)
+        for event in analyzer.process(audio) {
+            if case let .chord(frame, t) = event { tracker.process(frame, time: t) }
+        }
+        return tracker.read()
+    }
+
+    func testTrackerAcceptsTheRightChordOnly() {
+        let d = Chord(root: PitchClass(2), type: .named("maj"))
+        let dmaj7 = Chord(root: PitchClass(2), type: .named("maj7"))
+        let dm = Chord(root: PitchClass(2), type: .named("m"))
+        let e = Chord(root: PitchClass(4), type: .named("maj"))
+        let right = track(d, target: d)
+        XCTAssertTrue(right.matched)
+        print("D took \(right.secondsToMatch ?? -1) s")
+        XCTAssertLessThan(right.secondsToMatch ?? 9, 0.9)
+        for wrong in [dmaj7, dm, e] {
+            let s = track(d, target: wrong)
+            XCTAssertFalse(s.matched, "played D, accepted \(wrong.symbol)")
+            print("played D for \(wrong.symbol): missing \(s.missing) extra \(s.extra)")
+        }
+        let wrongChord = track(e, target: d)
+        XCTAssertFalse(wrongChord.matched)
+        XCTAssertFalse(wrongChord.extra.isEmpty && wrongChord.missing.isEmpty)
+    }
+
+    func testHoldoffIgnoresTheChordStillRinging() {
+        // The chord is already sounding when the target is set; with a long hold-off the strum
+        // at 0.5 s is inside it, and the tracker waits.
+        let d = Chord(root: PitchClass(2), type: .named("maj"))
+        XCTAssertFalse(track(d, target: d, holdoff: 1.8).matched)
+    }
+
+    func testParseChord() {
+        XCTAssertEqual(parseChord("C#m7")?.symbol, "C#m7")
+        XCTAssertEqual(parseChord("Dmaj7")?.type.id, "maj7")
+        XCTAssertEqual(parseChord("G/B")?.bassPitch, PitchClass(11))
+        XCTAssertEqual(parseChord("E")?.type.id, "maj")
+    }
+}

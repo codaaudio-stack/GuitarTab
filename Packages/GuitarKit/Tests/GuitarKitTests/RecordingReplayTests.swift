@@ -53,6 +53,12 @@ final class RecordingReplayTests: XCTestCase {
                          c.start, end, PitchClass(c.note).name(.sharps), c.note / 12 - 1, med, spread, c.cents.count))
             current = nil
         }
+        // GUITARTAB_TARGETS="E,A,C,D,Dmaj7": for each listed chord, when Learn mode would have
+        // accepted it (ChordMatcher, 3 frames), as time ranges.
+        let targets: [Chord] = (ProcessInfo.processInfo.environment["GUITARTAB_TARGETS"] ?? "")
+            .split(separator: ",").compactMap { parseChord(String($0).trimmingCharacters(in: .whitespaces)) }
+        var matchers = targets.map { ChordMatcher(target: $0, lowestNote: lowestNote, requiredFrames: 3) }
+        var spans: [[(Double, Double)]] = targets.map { _ in [] }
         var offset = 0
         while offset < samples.count {
             let n = min(512, samples.count - offset)
@@ -68,6 +74,9 @@ final class RecordingReplayTests: XCTestCase {
                     if note != current?.note { flush(t); if let note { current = (note, t, []) } }
                     if note != nil { current?.cents.append(stabilizer.cents) }
                 case let .chord(frame, t):
+                    for i in matchers.indices where matchers[i].process(frame) {
+                        if let last = spans[i].last, t - last.1 < 0.1 { spans[i][spans[i].count - 1].1 = t } else { spans[i].append((t, t)) }
+                    }
                     let name: String
                     if frame.notes.count >= 2 {
                         name = ChordRecognizer.identify(frame, style: .sharps, limit: 1, lowestNote: lowestNote).first?.chord.prettySymbol ?? "?"
@@ -94,6 +103,10 @@ final class RecordingReplayTests: XCTestCase {
         }
         flushRun()
         flush(Double(samples.count) / sampleRate)
+        for (i, chord) in targets.enumerated() {
+            let list = spans[i].map { String(format: "%.2f–%.2f", $0.0, $0.1) }.joined(separator: ", ")
+            print("  target \(chord.symbol): " + (list.isEmpty ? "never accepted" : "accepted at " + list))
+        }
         print("  pitch readings: \(raw), without a pitch: \(rawNil)")
     }
 
@@ -121,4 +134,24 @@ final class RecordingReplayTests: XCTestCase {
         }
         throw CocoaError(.fileReadCorruptFile)
     }
+}
+
+/// "C#m7", "Dmaj7", "E", "G/B" → a chord, using the catalog's symbols.
+func parseChord(_ text: String) -> Chord? {
+    let parts = text.split(separator: "/", maxSplits: 1).map(String.init)
+    guard let main = parts.first, let first = main.first else { return nil }
+    let letters: [Character: Int] = ["C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11]
+    func pitch(_ s: String) -> (PitchClass, Int)? {
+        guard let c = s.first, let base = letters[c] else { return nil }
+        let rest = s.dropFirst()
+        if rest.first == "#" { return (PitchClass(base + 1), 2) }
+        if rest.first == "b" { return (PitchClass(base - 1), 2) }
+        return (PitchClass(base), 1)
+    }
+    guard letters[first] != nil, let (root, used) = pitch(main) else { return nil }
+    let symbol = String(main.dropFirst(used))
+    guard let type = ChordType.all.first(where: { $0.symbols.contains(symbol) }) else { return nil }
+    var chord = Chord(root: root, type: type)
+    if parts.count == 2, let (bass, _) = pitch(parts[1]) { chord = chord.withBass(bass) }
+    return chord
 }
