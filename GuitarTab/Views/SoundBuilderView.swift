@@ -466,11 +466,12 @@ private struct QuickEffectPanel: View {
                     .toggleStyle(.switch)
                     .labelsHidden()
             }
-            Picker("", selection: Binding(get: { model.id }, set: { library.setModel(kind, $0) })) {
-                ForEach(models) { Text($0.name).tag($0.id) }
+            // A wrapping grid of model chips, so six reverbs still fit the panel's width.
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 6) {
+                ForEach(models) { m in
+                    ModelChip(title: m.name, selected: m.id == model.id) { library.setModel(kind, m.id) }
+                }
             }
-            .pickerStyle(.segmented)
-            .labelsHidden()
 
             VStack(spacing: 8) {
                 ForEach(model.parameters.filter { !$0.isEQBand }) { p in
@@ -488,6 +489,33 @@ private struct QuickEffectPanel: View {
         }
         .padding(16)
         .glassPanel()
+    }
+}
+
+private struct ModelChip: View {
+    let title: String
+    let selected: Bool
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 11.5, weight: selected ? .semibold : .medium))
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
+                .foregroundStyle(selected ? Theme.onAccent : Theme.controlText)
+                .frame(maxWidth: .infinity, minHeight: 26)
+                .background {
+                    let shape = RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    if selected { shape.fill(Theme.accent) } else {
+                        shape.fill(hovering ? Theme.controlHover : Theme.control).overlay(shape.strokeBorder(Theme.panelStroke))
+                    }
+                }
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
     }
 }
 
@@ -577,16 +605,17 @@ private struct GraphicEQ: View {
                     .controlSize(.small)
                     .disabled(bands.allSatisfy { abs(library.value(kind, $0.id)) < 0.05 })
             }
-            HStack(spacing: 0) {
+            HStack(spacing: 2) {
                 ForEach(bands) { b in
                     EQBandSlider(parameter: b,
                                  value: Binding(get: { library.value(kind, b.id) }, set: { library.setValue(kind, b.id, $0) }))
-                        .frame(maxWidth: .infinity)
+                        .frame(width: 34)
                 }
             }
             .frame(height: 170)
         }
         .padding(14)
+        .fixedSize(horizontal: true, vertical: false)
         .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.control.opacity(0.6)))
         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.panelStroke))
     }
