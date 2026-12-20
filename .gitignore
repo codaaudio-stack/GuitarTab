@@ -5,3 +5,4 @@ DerivedData/
 .build/
 .swiftpm/
 Package.resolved
+Packages/GuitarKit/renders/

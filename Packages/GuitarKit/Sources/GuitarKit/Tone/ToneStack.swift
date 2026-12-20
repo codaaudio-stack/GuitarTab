@@ -29,6 +29,7 @@ struct ToneStack {
     /// Knob positions run 0…1. The bass pot is audio taper, like the real one.
     mutating func set(_ c: Components, treble: Double, middle: Double, bass: Double, sampleRate: Double) {
         let t = min(max(treble, 0), 1)
+        // In Yeh and Smith's equations m is the pot's resistance share on the other side.
         let m = min(max(middle, 0), 1)
         let l = exp((min(max(bass, 0), 1) - 1) * 3.4)
         let (c1, c2, c3, r1, r2, r3, r4) = (c.c1, c.c2, c.c3, c.r1, c.r2, c.r3, c.r4)

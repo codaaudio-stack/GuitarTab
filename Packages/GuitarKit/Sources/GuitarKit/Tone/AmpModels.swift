@@ -108,7 +108,7 @@ final class AmpProcessor {
 
     init(sampleRate: Double) {
         self.sampleRate = sampleRate
-        spring = SpringTank(sampleRate: sampleRate, decimation: 4)
+        spring = SpringTank(sampleRate: sampleRate)
         preGain.set(time: 0.02, sampleRate: sampleRate)
         outGain.set(time: 0.02, sampleRate: sampleRate)
     }
@@ -145,7 +145,7 @@ final class AmpProcessor {
             post.set(.peak, freq: 2500, q: 0.8, gainDB: 1, sampleRate: fs)
             power.configure(drive: 0.55, sag: 0.25, presenceDB: 0, resonanceDB: 0, hiCutHz: 12000, sampleRate: fs)
             preGain.target = dbToGain(Float(-14 + vol * 30))
-            outGain.target = dbToGain(Float(4 - vol * 9))
+            outGain.target = dbToGain(Float(11 - vol * 9))
             cathodeFollower = false
             springMix = Float(knob(4)) * 0.6
         case 1: // Plexi: Volume, Presence, Bass, Middle, Treble
@@ -162,7 +162,7 @@ final class AmpProcessor {
             post.set(.peak, freq: 1600, q: 0.9, gainDB: 1.5, sampleRate: fs)
             power.configure(drive: 1.6, sag: 0.6, presenceDB: (knob(1) - 0.5) * 12, resonanceDB: 1, hiCutHz: 9000, sampleRate: fs)
             preGain.target = dbToGain(Float(-10 + vol * 30))
-            outGain.target = dbToGain(Float(-1 - vol * 5))
+            outGain.target = dbToGain(Float(-8 - vol * 5))
             cathodeFollower = true
             springMix = 0
         case 2: // German Über Lead: Gain, Bass, Middle, Treble, Presence, Master
@@ -182,7 +182,7 @@ final class AmpProcessor {
             power.configure(drive: Float(0.8 + knob(5) * 1.6), sag: 0.45, presenceDB: (knob(4) - 0.5) * 10, resonanceDB: 2,
                             hiCutHz: 7500, sampleRate: fs)
             preGain.target = dbToGain(Float(-2 + gain * 26))
-            outGain.target = dbToGain(Float(-8 - knob(5) * 3))
+            outGain.target = dbToGain(Float(-14 - knob(5) * 3))
             cathodeFollower = true
             springMix = 0
         case 3: // Red-channel 51: Pre-gain, Low, Mid, High, Presence, Resonance
@@ -202,7 +202,7 @@ final class AmpProcessor {
             power.configure(drive: 1.8, sag: 0.35, presenceDB: (knob(4) - 0.5) * 12, resonanceDB: (knob(5) - 0.5) * 12,
                             hiCutHz: 8000, sampleRate: fs)
             preGain.target = dbToGain(Float(-4 + gain * 28))
-            outGain.target = dbToGain(-9)
+            outGain.target = dbToGain(-14)
             cathodeFollower = true
             springMix = 0
         default: // Rectified: Gain, Treble, Mid, Bass, Presence, Mode
@@ -224,7 +224,7 @@ final class AmpProcessor {
             power.configure(drive: modern ? 2.2 : 1.6, sag: modern ? 0.8 : 0.5, presenceDB: (knob(4) - 0.5) * 12,
                             resonanceDB: modern ? 4 : 2, hiCutHz: 8000, sampleRate: fs)
             preGain.target = dbToGain(Float(-4 + gain * 27))
-            outGain.target = dbToGain(-9)
+            outGain.target = dbToGain(-17)
             cathodeFollower = true
             springMix = 0
         }

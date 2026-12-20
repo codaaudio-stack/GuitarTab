@@ -1,0 +1,227 @@
+import Foundation
+import XCTest
+@testable import GuitarKit
+
+final class ToneTests: XCTestCase {
+    let sr = 48000.0
+
+    /// A DI-level test performance: chords, then a single-note run, peaking near −8 dBFS
+    /// like a real guitar into an interface.
+    func performance(rate: Double = 48000) -> [Float] {
+        var notes: [GuitarSynth.Note] = []
+        notes += GuitarSynth.strum(midiNotes: [40, 47, 52, 56, 59, 64], at: 0.1)            // E
+        notes += GuitarSynth.strum(midiNotes: [45, 52, 57, 61, 64], at: 1.6)                // A
+        notes += GuitarSynth.strum(midiNotes: [40, 47, 52], at: 3.0)                        // E5
+        notes += GuitarSynth.strum(midiNotes: [43, 50, 55], at: 3.5)                        // G5
+        let run = [64, 67, 69, 71, 74, 76, 74, 71, 69, 67, 64, 62, 64]
+        for (i, m) in run.enumerated() { notes.append(.init(midi: Double(m), start: 4.2 + Double(i) * 0.12, velocity: 0.8)) }
+        var synth = GuitarSynth(sampleRate: rate)
+        synth.sustain = 2.5
+        var x = synth.render(notes, duration: 6.5)
+        let peak = x.map(abs).max() ?? 1
+        for i in x.indices { x[i] *= 0.4 / peak }
+        return x
+    }
+
+    func rmsDB(_ x: [Float], from: Int = 0) -> Double {
+        var s = 0.0
+        for v in x[from...] { s += Double(v * v) }
+        return 10 * log10(max(s / Double(max(x.count - from, 1)), 1e-20))
+    }
+
+    func testToneStackKnobsDoWhatTheySay() {
+        for comps in [ToneStack.Components.blackface, .british, .german, .redChannel, .rectified] {
+            var flat = ToneStack(), bass = ToneStack(), treble = ToneStack(), mid = ToneStack()
+            flat.set(comps, treble: 0.5, middle: 0.5, bass: 0.5, sampleRate: sr)
+            bass.set(comps, treble: 0.5, middle: 0.5, bass: 1, sampleRate: sr)
+            treble.set(comps, treble: 1, middle: 0.5, bass: 0.5, sampleRate: sr)
+            mid.set(comps, treble: 0.5, middle: 1, bass: 0.5, sampleRate: sr)
+            XCTAssertGreaterThan(bass.magnitude(at: 80, sampleRate: sr), flat.magnitude(at: 80, sampleRate: sr) * 1.1)
+            XCTAssertGreaterThan(treble.magnitude(at: 5000, sampleRate: sr), flat.magnitude(at: 5000, sampleRate: sr) * 1.2)
+            XCTAssertGreaterThan(mid.magnitude(at: 600, sampleRate: sr), flat.magnitude(at: 600, sampleRate: sr) * 1.1)
+            // Stable: an impulse dies away.
+            var t = flat
+            var tailEnergy: Float = 0
+            for i in 0..<20000 { let y = t.process(i == 0 ? 1 : 0); if i > 15000 { tailEnergy += y * y } }
+            XCTAssertLessThan(tailEnergy, 1e-8)
+        }
+    }
+
+    func testOversamplerIsTransparentInBand() {
+        let os = Oversampler()
+        let n = 4800
+        let x = (0..<n).map { Float(0.5 * sin(2 * Double.pi * 1000 * Double($0) / sr)) }
+        var hi = [Float](repeating: 0, count: n * 4), y = [Float](repeating: 0, count: n)
+        x.withUnsafeBufferPointer { xb in hi.withUnsafeMutableBufferPointer { hb in os.up(xb.baseAddress!, count: n, into: hb.baseAddress!) } }
+        hi.withUnsafeBufferPointer { hb in y.withUnsafeMutableBufferPointer { yb in os.down(hb.baseAddress!, count: n, into: yb.baseAddress!) } }
+        let gain = rmsDB(y, from: 1000) - rmsDB(x, from: 1000)
+        print("oversampler 1 kHz gain \(gain) dB, latency \(os.latencyBaseSamples) samples")
+        XCTAssertLessThan(abs(gain), 0.1)
+    }
+
+    func testConvolverMatchesDirectConvolution() {
+        var rng = SplitMix(seed: 5)
+        let ir = (0..<1500).map { _ in Float(rng.unit() - 0.5) * 0.2 }
+        let x = (0..<6000).map { _ in Float(rng.unit() - 0.5) }
+        let conv = Convolver(maxLength: 2048)
+        conv.setImpulseResponse(ir)
+        var y = [Float](repeating: 0, count: x.count)
+        // Uneven block sizes, as a device might deliver.
+        var i = 0
+        let sizes = [37, 128, 5, 512, 64, 200]
+        var k = 0
+        // The IR swap happens at the first block boundary; feed one block of silence first.
+        var silence = [Float](repeating: 0, count: 64)
+        silence.withUnsafeMutableBufferPointer { s in conv.process(s.baseAddress!, s.baseAddress!, count: 64) }
+        while i < x.count {
+            let n = min(sizes[k % sizes.count], x.count - i); k += 1
+            x.withUnsafeBufferPointer { xb in y.withUnsafeMutableBufferPointer { yb in conv.process(xb.baseAddress! + i, yb.baseAddress! + i, count: n) } }
+            i += n
+        }
+        var maxErr: Float = 0
+        for n in 0..<x.count {
+            var acc: Float = 0
+            for t in 0..<min(ir.count, n + 1) { acc += ir[t] * x[n - t] }
+            maxErr = max(maxErr, abs(acc - y[n]))
+        }
+        print("convolver max error \(maxErr)")
+        XCTAssertLessThan(maxErr, 1e-3)
+    }
+
+    func testCabinetResponses() {
+        for model in 0..<5 {
+            let ir = CabinetDesigner.impulseResponse(model: model, distance: 3, position: 5, room: 1, sampleRate: sr)
+            func mag(_ f: Double) -> Double {
+                var re = 0.0, im = 0.0
+                for (n, h) in ir.enumerated() { re += Double(h) * cos(2 * .pi * f * Double(n) / sr); im -= Double(h) * sin(2 * .pi * f * Double(n) / sr) }
+                return 20 * log10(max(sqrt(re * re + im * im), 1e-12))
+            }
+            let m = [60, 120, 500, 1000, 2500, 5000, 10000].map(mag)
+            print("cab \(model): " + zip([60, 120, 500, 1000, 2500, 5000, 10000], m).map { "\($0) Hz \(String(format: "%.1f", $1))" }.joined(separator: ", "))
+            XCTAssertGreaterThan((m[2] + m[4]) / 2, m[6] + 24, "cab \(model) must roll off the fizz")
+            XCTAssertLessThan(abs(m[3]), 9)
+        }
+    }
+
+    func testDelayTimingFollowsTempo() {
+        let d = DelayProcessor(sampleRate: sr)
+        d.configure(model: 0, values: SIMD8<Float>(2, 0, 100, 10, 0, 0, 0, 0), tempo: 120)   // 1/4 at 120 = 0.5 s
+        var peakAt = 0
+        var peak: Float = 0
+        for i in 0..<Int(sr) {
+            let y = d.process(i == 0 ? 1 : 0)
+            if abs(y) > peak { peak = abs(y); peakAt = i }
+        }
+        print("delay echo at \(peakAt) samples")
+        XCTAssertLessThan(abs(peakAt - 24000), 4)
+    }
+
+    func testReverbDecayMatchesSetting() {
+        for (model, decay) in [(1, 2.2), (3, 3.4)] {
+            let r = FDNReverb(sampleRate: sr)
+            r.configure(model: model, values: SIMD8<Float>(Float(decay), 0, 100, 5, 0, 0, 0, 0))
+            var e: [Double] = []
+            var block = 0.0
+            for i in 0..<Int(sr * 4) {
+                var l: Float = 0, rr: Float = 0
+                r.process(i < 64 ? 1 : 0, &l, &rr)
+                block += Double(l * l + rr * rr)
+                if i % 4800 == 4799 { e.append(10 * log10(block + 1e-30)); block = 0 }
+            }
+            // Slope between 0.3 s and 1.5 s, extrapolated to −60 dB.
+            let slope = (e[15] - e[3]) / 1.2
+            let t60 = -60 / slope
+            print("reverb model \(model): set \(decay) s, measured T60 \(String(format: "%.2f", t60)) s")
+            XCTAssertLessThan(abs(t60 - decay) / decay, 0.45)
+        }
+    }
+
+    func testPresetsAndAmpsRenderCleanly() throws {
+        let di = performance()
+        var presets = TonePreset.factory
+        // Every amp, with its matching cab, dry.
+        let pairs = [("blackpanel", "212alnico"), ("plexi", "412green"), ("uber", "412brit30"), ("red51", "412brit30"), ("rectified", "412rect")]
+        for (amp, cab) in pairs {
+            var p = TonePreset.hardRockLead
+            p.name = amp
+            p[.amp] = ToneBlock(modelID: amp)
+            p[.cab] = ToneBlock(modelID: cab)
+            p[.drive] = ToneBlock(enabled: false, modelID: "greenmid")
+            p[.delay] = ToneBlock(enabled: false, modelID: "digital")
+            p[.reverb] = ToneBlock(enabled: false, modelID: "hall")
+            presets.append(p)
+        }
+        let dir = ProcessInfo.processInfo.environment["GUITARTAB_RENDER_DIR"]
+        for p in presets {
+            let chain = ToneChain(sampleRate: sr)
+            chain.update(p)
+            let start = Date()
+            let (l, r) = chain.render(di)
+            let cpu = Date().timeIntervalSince(start) / (Double(di.count) / sr)
+            let peak = max(l.map(abs).max() ?? 0, r.map(abs).max() ?? 0)
+            let rms = rmsDB(l)
+            print(String(format: "%-18@ rms %6.1f dBFS  peak %5.2f  cpu %4.1f%% of real time", p.name as NSString, rms, peak, cpu * 100))
+            XCTAssertFalse(l.contains { !$0.isFinite } || r.contains { !$0.isFinite }, p.name)
+            XCTAssertLessThanOrEqual(peak, 1.0, p.name)
+            XCTAssertGreaterThan(rms, -32, p.name)
+            XCTAssertLessThan(rms, -10, p.name)
+            if let dir {
+                let url = URL(fileURLWithPath: dir).appendingPathComponent(p.name.replacingOccurrences(of: " ", with: "-") + ".wav")
+                try Self.wavStereo(l, r, sampleRate: sr).write(to: url)
+            }
+        }
+        if let dir {
+            let url = URL(fileURLWithPath: dir).appendingPathComponent("0-clean-DI.wav")
+            try Self.wavStereo(di, di, sampleRate: sr).write(to: url)
+        }
+    }
+
+    /// Distortion goes where it should: the clean amp stays clean at its default settings,
+    /// the high-gain amps saturate.
+    func testCleanAmpIsCleanAndLeadAmpsSaturate() {
+        func thd(amp: String) -> Double {
+            var p = TonePreset.studioClean
+            p[.amp] = ToneBlock(modelID: amp)
+            p[.comp] = ToneBlock(enabled: false, modelID: "optical")
+            p[.delay] = ToneBlock(enabled: false, modelID: "digital")
+            p[.reverb] = ToneBlock(enabled: false, modelID: "spring")
+            let chain = ToneChain(sampleRate: sr)
+            chain.update(p)
+            // Bypass the cab by measuring before it isn't possible here, so use a low note
+            // whose harmonics sit in the cab's passband, and compare harmonic energy.
+            let f = 220.0
+            let x = (0..<Int(sr)).map { Float(0.15 * sin(2 * .pi * f * Double($0) / sr)) }
+            let (y, _) = chain.render(x)
+            let seg = Array(y[24000..<48000])
+            func power(_ h: Double) -> Double {
+                var re = 0.0, im = 0.0
+                for (n, v) in seg.enumerated() { re += Double(v) * cos(2 * .pi * h * f * Double(n) / sr); im += Double(v) * sin(2 * .pi * h * f * Double(n) / sr) }
+                return re * re + im * im
+            }
+            let fund = power(1)
+            let harm = (2...8).map { power(Double($0)) }.reduce(0, +)
+            return sqrt(harm / fund)
+        }
+        let clean = thd(amp: "blackpanel"), lead = thd(amp: "uber"), red = thd(amp: "red51")
+        print(String(format: "THD: clean %.3f, über %.3f, red-channel %.3f", clean, lead, red))
+        XCTAssertLessThan(clean, 0.08)
+        XCTAssertGreaterThan(lead, 0.3)
+        XCTAssertGreaterThan(red, 0.3)
+    }
+
+    static func wavStereo(_ l: [Float], _ r: [Float], sampleRate: Double) -> Data {
+        var d = Data()
+        func u32(_ v: UInt32) { withUnsafeBytes(of: v.littleEndian) { d.append(contentsOf: $0) } }
+        func u16(_ v: UInt16) { withUnsafeBytes(of: v.littleEndian) { d.append(contentsOf: $0) } }
+        let bytes = UInt32(l.count * 4)
+        d.append(contentsOf: Array("RIFF".utf8)); u32(36 + bytes)
+        d.append(contentsOf: Array("WAVE".utf8))
+        d.append(contentsOf: Array("fmt ".utf8)); u32(16); u16(1); u16(2)
+        u32(UInt32(sampleRate)); u32(UInt32(sampleRate) * 4); u16(4); u16(16)
+        d.append(contentsOf: Array("data".utf8)); u32(bytes)
+        for i in l.indices {
+            for v in [l[i], r[i]] { u16(UInt16(bitPattern: Int16(max(-1, min(1, v)) * 32767))) }
+        }
+        return d
+    }
+}
