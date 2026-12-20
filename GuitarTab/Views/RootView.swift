@@ -46,23 +46,20 @@ enum TopPage: String, CaseIterable, Identifiable {
 
 struct RootView: View {
     @State private var page: TopPage = .practice
-    @State private var alignment = ToolbarAlignment()
     @State private var section: AppSection? = .chords
 
     var body: some View {
         Group {
             switch page {
-            case .practice: PracticeView(section: $section)
+            case .practice: PracticeView(section: $section, page: $page)
             case .sound:
                 ZStack {
                     Theme.background.ignoresSafeArea()
                     SoundBuilderView()
                 }
+                .modifier(TopToolbar(page: $page, showPills: false))
             }
         }
-        .modifier(TopToolbar(page: $page, alignment: alignment))
-        .environment(alignment)
-        .onChange(of: page) { _, p in if p == .sound { alignment.contentLeading = nil } }
         .onReceive(NotificationCenter.default.publisher(for: .layoutSnapshotSelect)) { note in
             guard let name = note.object as? String else { return }
             if name == "sound" { page = .sound; return }
@@ -77,7 +74,7 @@ struct RootView: View {
 struct PracticeView: View {
     @Binding var section: AppSection?
     @Environment(\.colorScheme) private var scheme
-    @Environment(ToolbarAlignment.self) private var alignment
+    @Binding var page: TopPage
 
     var body: some View {
         NavigationSplitView {
@@ -119,10 +116,9 @@ struct PracticeView: View {
                 .transition(.opacity)
             }
             .animation(.easeInOut(duration: 0.2), value: section)
-            // The pages' content starts 28 pt in; the title-bar switch lines up with it.
-            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minX } action: { x in
-                alignment.contentLeading = x + 28
-            }
+            // On the detail column, so the switch starts at the page's leading edge and the
+            // pills keep its trailing edge.
+            .modifier(TopToolbar(page: $page, showPills: true))
         }
     }
 }
@@ -260,79 +256,46 @@ struct FavoritesSidebarSection: View {
     }
 }
 
-/// Where the page content starts, in window coordinates, so the page switch in the title bar
-/// can line up with the page title below it.
-@MainActor
-@Observable
-final class ToolbarAlignment {
-    var contentLeading: CGFloat?
-}
-
-/// The top bar: the Practice / Sound Builder switch lined up with the page title, and on the
-/// practice pages your input and listen back at the right edge.
-/// The switch stays a centered (principal) item, which keeps the pills at the trailing edge,
-/// and is shifted left to the title's x; macOS packs leading items and the pills together.
+/// The top bar: the Practice / Sound Builder switch at the leading edge, lined up with the
+/// page title, and on the practice pages your input and listen back at the trailing edge.
+/// Attached to the page itself (the split view's detail column on practice pages): attached
+/// outside the split view, macOS packed the pills in next to the switch.
 struct TopToolbar: ViewModifier {
     @Binding var page: TopPage
-    let alignment: ToolbarAlignment
+    let showPills: Bool
+
+    private var picker: some View {
+        Picker("Page", selection: $page) {
+            ForEach(TopPage.allCases) { p in
+                Label(p.title, systemImage: p.symbol).tag(p)
+            }
+        }
+        .pickerStyle(.segmented)
+        .labelStyle(.titleAndIcon)
+        .labelsHidden()
+        .frame(width: 280)
+        // The toolbar's own leading inset puts the item ~30 pt right of the page title.
+        .padding(.leading, -12)
+    }
 
     func body(content: Content) -> some View {
         if #available(macOS 26, *) {
             content.toolbar {
-                ToolbarItem(placement: .principal) { PageSwitch(page: $page, alignment: alignment) }
+                ToolbarItem(placement: .navigation) { picker }
                     .sharedBackgroundVisibility(.hidden)
-                if page == .practice {
+                if showPills {
                     ToolbarItem(placement: .primaryAction) { ToolbarStatus() }
                         .sharedBackgroundVisibility(.hidden)
                 }
             }
         } else {
             content.toolbar {
-                ToolbarItem(placement: .principal) { PageSwitch(page: $page, alignment: alignment) }
-                if page == .practice {
+                ToolbarItem(placement: .navigation) { picker }
+                if showPills {
                     ToolbarItem(placement: .primaryAction) { ToolbarStatus() }
                 }
             }
         }
-    }
-}
-
-private struct PageSwitch: View {
-    @Binding var page: TopPage
-    let alignment: ToolbarAlignment
-    /// Where the toolbar put the switch, before the shift.
-    @State private var natural: CGFloat?
-
-    /// Clear of the window buttons and the sidebar button when the sidebar is closed.
-    private static let minimumX: CGFloat = 140
-
-    private var shift: CGFloat {
-        guard let natural else { return 0 }
-        let target = max(alignment.contentLeading ?? Self.minimumX, Self.minimumX)
-        // The slot's measured x reads ~32 pt left of where the toolbar draws it.
-        return target - natural - Self.drawnInset
-    }
-
-    private static let drawnInset: CGFloat = 32
-
-    var body: some View {
-        // Measured on a fixed slot that the offset doesn't move: a view inside an offset
-        // reports its moved position, which fed back into the shift.
-        Color.clear
-            .frame(width: 280, height: 30)
-            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minX } action: { natural = $0 }
-            .overlay {
-                Picker("Page", selection: $page) {
-                    ForEach(TopPage.allCases) { p in
-                        Label(p.title, systemImage: p.symbol).tag(p)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .labelStyle(.titleAndIcon)
-                .labelsHidden()
-                .frame(width: 280)
-                .offset(x: shift)
-            }
     }
 }
 
