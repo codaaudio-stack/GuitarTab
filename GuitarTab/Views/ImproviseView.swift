@@ -496,17 +496,18 @@ private struct SuggestionsPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             row("Basic", note: "Inside the key", items: session.basic)
-            row("Advanced", note: "Color and surprise", items: session.advanced)
+            row("Advanced", note: "Color, surprise", items: session.advanced)
         }
-        .padding(18)
-        .glassPanel(cornerRadius: 22)
-        .overlay(alignment: .center) {
+        .opacity(session.suggestions.isEmpty ? 0 : 1)
+        .overlay {
             if session.suggestions.isEmpty {
-                Text("Ideas appear here after your first chord")
+                Label("Ideas appear here after your first chord", systemImage: "sparkles")
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(Theme.textTertiary)
             }
         }
+        .padding(18)
+        .glassPanel(cornerRadius: 22)
     }
 
     private func row(_ title: String, note: String, items: [ChordSuggestion]) -> some View {
@@ -515,7 +516,8 @@ private struct SuggestionsPanel: View {
                 Text(title).font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.textPrimary)
                 Text(note).font(.system(size: 10.5)).foregroundStyle(Theme.textTertiary)
             }
-            .frame(width: 92, alignment: .leading)
+            .frame(width: 104, alignment: .leading)
+            .lineLimit(1)
             ForEach(0..<4, id: \.self) { i in
                 if items.indices.contains(i) {
                     let s = items[i]
@@ -631,9 +633,10 @@ private struct ImproviseControls: View {
                 StatTile(value: "\(session.stats.streak)", label: "Follow streak",
                          note: "Best \(session.personalBest)", noteColor: Theme.fifth)
                     .help("Suggestions played in a row. Your longest ever is in green.")
-                StatTile(value: "\(session.stats.played)", label: "Played", note: "chords")
+                StatTile(value: "\(session.stats.played)", label: "Played",
+                         note: session.history.isEmpty ? "–" : "\(Set(session.history.map(\.id)).count) different")
                 StatTile(value: "\(session.stats.followed)", label: "Followed",
-                         note: session.stats.followRate.map { "\($0)%" } ?? "–")
+                         note: session.stats.followRate.map { "\($0)% of moves" } ?? "–")
                     .help("How many times you played one of the suggestions")
             }
             Button(action: startFresh) {

@@ -76,6 +76,26 @@ public final class ChordFollower: @unchecked Sendable {
         return simplest(guesses)
     }
 
+    /// A strummed chord's third is often the faintest note, and the recognizer can set it
+    /// aside as the root's 5th harmonic, leaving a "5" chord. Improvise needs to know major
+    /// from minor, so any trace of a third in the pooled readings decides it; a minor third
+    /// wins unless it is much fainter than the major one (the root's own harmonic).
+    static let thirdTrace: Float = 0.04
+
+    static func withThird(_ chord: Chord?, pooled: PolyphonicFrame, style: AccidentalStyle) -> Chord? {
+        guard let chord, chord.type.id == "5" else { return chord }
+        let w = pooled.pitchClassStrengths
+        let root = chord.root.pitchClass
+        let major = w[(root + 4).value], minor = w[(root + 3).value]
+        let id: String
+        if minor >= thirdTrace && minor >= 0.6 * major { id = "m" }
+        else if major >= thirdTrace { id = "maj" }
+        else { return chord }
+        guard let type = ChordType.all.first(where: { $0.id == id }) else { return chord }
+        let bass = chord.bassPitch
+        return Chord(root: root, type: type, style: style).withBass(bass == root ? nil : bass, style: style)
+    }
+
     static func simplest(_ guesses: [ChordGuess]) -> Chord? {
         guard let top = guesses.first else { return nil }
         let topTones = top.chord.pitchClasses
@@ -124,7 +144,7 @@ public final class ChordFollower: @unchecked Sendable {
         let pooled = Self.pooled(frames)
         let overtones = Self.faintFifths(pooled, sources: frames)
         let guesses = pooled.notes.count >= 3 ? ChordRecognizer.identify(pooled, style: style, limit: 6, lowestNote: lowestNote) : []
-        let guess = Self.name(guesses, overtones: overtones, style: style)
+        let guess = Self.withThird(Self.name(guesses, overtones: overtones, style: style), pooled: pooled, style: style)
         if debug { print(String(format: "%.2f", time), pooled.notes.map { "\($0.midi):\(String(format: "%.2f", $0.strength))" }, guesses.prefix(3).map { "\($0.chord.symbol) \(String(format: "%.2f", $0.score))" }, overtones.map(\.value), guess?.symbol ?? "-") }
         if let guess { chords[guess.id] = guess }
         recent.append(guess?.id)
