@@ -98,14 +98,16 @@ struct FretboardPalette: Hashable {
                 (0x8FB3CF, 0x111111), (0xB392AC, 0x111111), (0xC48A55, 0x111111)])
 }
 
-/// Frost Glass: cool neutral surfaces, one blue accent, and a color per chord step.
+/// Frost Glass: cool neutral surfaces (dark mode: black ground, near-black panels), one blue accent, and a color per chord step.
 enum Theme {
     // Surfaces
-    static let background = Color.adaptive(light: 0xF4F5F8, dark: 0x1C1C1E)
-    static let panel = Color.adaptive(light: 0xFFFFFF, dark: 0x2C2C2E)
-    static let panelStroke = Color.adaptive(light: 0xDADDE4, dark: 0x3A3A3C)
-    static let control = Color.adaptive(light: 0xFFFFFF, dark: 0x2C2C2E)
-    static let controlHover = Color.adaptive(light: 0xECEEF2, dark: 0x3A3A3C)
+    static let background = Color.adaptive(light: 0xF4F5F8, dark: 0x000000)
+    static let panel = Color.adaptive(light: 0xFFFFFF, dark: 0x141416)
+    static let panelStroke = Color.adaptive(light: 0xDADDE4, dark: 0x26262A)
+    static let control = Color.adaptive(light: 0xFFFFFF, dark: 0x1C1C1F)
+    /// Dark mode's sidebar, a step above the black page.
+    static let sidebarDark = Color(red: 11/255, green: 11/255, blue: 12/255)
+    static let controlHover = Color.adaptive(light: 0xECEEF2, dark: 0x2A2A2E)
 
     // Text
     static let textPrimary = Color.adaptive(light: 0x16181D, dark: 0xF5F5F7)
@@ -141,10 +143,10 @@ enum Theme {
     }
 
     // Fretboard
-    static let boardFill = Color.adaptive(light: 0xFFFFFF, dark: 0x2C2C2E)
+    static let boardFill = Color.adaptive(light: 0xFFFFFF, dark: 0x141416)
     static let fretWire = Color.adaptive(light: 0xC9CDD6, dark: 0x48484A)
     static let string = Color.adaptive(light: 0x8C929E, dark: 0x8E8E93)
-    static let inlay = Color.adaptive(light: 0xE6E9EF, dark: 0x3A3A3C)
+    static let inlay = Color.adaptive(light: 0xE6E9EF, dark: 0x26262A)
     static let nut = Color.adaptive(light: 0x16181D, dark: 0xF5F5F7)
     static let muted = Color.adaptive(light: 0x5E6470, dark: 0xA1A1A6)
     static let rangeTint = Color.adaptive(light: 0x2F6BFF, dark: 0x0A84FF).opacity(0.08)

@@ -79,6 +79,7 @@ struct RootView: View {
 /// Chords, the practice modes and the tuner.
 struct PracticeView: View {
     @Binding var section: AppSection?
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         NavigationSplitView {
@@ -98,6 +99,8 @@ struct PracticeView: View {
                 FavoritesSidebarSection { section = .chords }
             }
             .navigationSplitViewColumnWidth(min: 190, ideal: 210, max: 260)
+            .scrollContentBackground(scheme == .dark ? .hidden : .automatic)
+            .background(scheme == .dark ? Theme.sidebarDark : Color.clear)
             .safeAreaInset(edge: .bottom) {
                 TuningBadge()
                     .padding(12)
