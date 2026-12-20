@@ -60,7 +60,6 @@ struct RootView: View {
             }
         }
         .modifier(PageSwitcherToolbar(page: $page))
-        .modifier(PracticeToolbar(show: page == .practice))
         .onReceive(NotificationCenter.default.publisher(for: .layoutSnapshotSelect)) { note in
             guard let name = note.object as? String else { return }
             if name == "sound" { page = .sound; return }
@@ -117,6 +116,8 @@ struct PracticeView: View {
                 .transition(.opacity)
             }
             .animation(.easeInOut(duration: 0.2), value: section)
+            // On the detail column, so the pills take its trailing edge.
+            .modifier(PracticeToolbar(show: true))
         }
     }
 }
@@ -270,7 +271,7 @@ struct PageSwitcherToolbar: ViewModifier {
         .labelsHidden()
         .frame(width: 280)
         // The toolbar's own leading inset puts the item ~30 pt right of the page title.
-        .padding(.leading, -16)
+        .padding(.leading, -12)
     }
 
     func body(content: Content) -> some View {
@@ -296,8 +297,6 @@ struct PracticeToolbar: ViewModifier {
         if #available(macOS 26, *) {
             content.toolbar {
                 if show {
-                    // Keeps the pills at the right edge now that the page switch sits at the left.
-                    ToolbarSpacer(.flexible)
                     ToolbarItem(placement: .primaryAction) { ToolbarStatus() }
                         .sharedBackgroundVisibility(.hidden)
                 }
