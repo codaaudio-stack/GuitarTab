@@ -36,6 +36,14 @@ final class RecordingReplayTests: XCTestCase {
         var current: (note: Int, start: Double, cents: [Double])?
         var raw = 0, rawNil = 0
         var lastChord = ""
+        let chordMode = ProcessInfo.processInfo.environment["GUITARTAB_CHORD_RUNS"] != nil
+        var run: (name: String, start: Double, end: Double, count: Int, level: Float, notes: String) = ("", 0, 0, 0, 0, "")
+        func flushRun() {
+            guard run.count > 0 else { return }
+            print(String(format: "  %6.2f–%6.2f s  %-10@ ×%3d  peak %5.1f dB  %@", run.start, run.end, run.name as NSString,
+                         run.count, 20 * log10(Double(max(run.level, 1e-9))), run.notes))
+            run.count = 0
+        }
         func flush(_ end: Double) {
             guard let c = current else { return }
             let sorted = c.cents.sorted()
@@ -53,24 +61,38 @@ final class RecordingReplayTests: XCTestCase {
             for e in events {
                 switch e {
                 case let .pitch(r, t):
+                    if chordMode { continue }
                     raw += 1
                     if r == nil { rawNil += 1 }
                     let note = stabilizer.update(r)
                     if note != current?.note { flush(t); if let note { current = (note, t, []) } }
                     if note != nil { current?.cents.append(stabilizer.cents) }
                 case let .chord(frame, t):
-                    let notes = frame.notes.map { PitchClass($0.midi).name(.sharps) + "\($0.midi / 12 - 1)" }.joined(separator: " ")
-                    let name = frame.notes.count >= 2
-                        ? (ChordRecognizer.identify(frame, style: .sharps, limit: 1, lowestNote: lowestNote).first?.chord.prettySymbol ?? "?")
-                        : ""
-                    let line = notes + (name.isEmpty ? "" : "  → " + name)
-                    if line != lastChord, frame.notes.count >= 3 {
-                        print(String(format: "  %6.2f s  chord frame: ", t) + line)
+                    let name: String
+                    if frame.notes.count >= 2 {
+                        name = ChordRecognizer.identify(frame, style: .sharps, limit: 1, lowestNote: lowestNote).first?.chord.prettySymbol ?? "?"
+                    } else {
+                        name = frame.notes.isEmpty ? "–" : "1 note"
                     }
-                    lastChord = line
+                    let notes = frame.notes.map { PitchClass($0.midi).name(.sharps) + "\($0.midi / 12 - 1)" }.joined(separator: " ")
+                    if chordMode {
+                        // Run-length summary of every frame: name, frame count, level, notes.
+                        if name == run.name { run.count += 1; run.end = t; run.level = max(run.level, frame.level) }
+                        else {
+                            flushRun()
+                            run = (name, t, t, 1, frame.level, notes)
+                        }
+                    } else {
+                        let line = notes + (frame.notes.count >= 2 ? "  → " + name : "")
+                        if line != lastChord, frame.notes.count >= 3 {
+                            print(String(format: "  %6.2f s  chord frame: ", t) + line)
+                        }
+                        lastChord = line
+                    }
                 }
             }
         }
+        flushRun()
         flush(Double(samples.count) / sampleRate)
         print("  pitch readings: \(raw), without a pitch: \(rawNil)")
     }
