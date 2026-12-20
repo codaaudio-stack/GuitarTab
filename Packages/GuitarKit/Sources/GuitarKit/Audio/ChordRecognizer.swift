@@ -9,6 +9,12 @@ public struct ChordCheck: Sendable, Equatable {
     /// False when the chord asks for a bass note (an inversion or slash chord) and the
     /// lowest note heard is a different one.
     public var bassMatches: Bool
+    /// Shape check only: a note was heard down on the low strings that the shape doesn't play.
+    /// Nothing else can ring there (overtones always land higher), so it's a wrong string.
+    public var strayLowNote = false
+    /// Shape check only: notes outside the chord heard even faintly, on a pitch no string of
+    /// the shape explains. One frame proves nothing; ringing through most of a strum does.
+    public var faintExtra: Set<PitchClass> = []
 
     public var isMatch: Bool { missing.isEmpty && extra.isEmpty && bassMatches }
 }
@@ -118,6 +124,15 @@ public enum ChordRecognizer {
             }
             return !heard
         }
+        let tones = chord.pitchClasses
+        result.faintExtra = Set(frame.notes.filter { n in
+            n.strength >= presence && !tones.contains(n.pitchClass) && !overtones.contains(n.midi)
+                && !shape.contains { n.midi == $0 + 12 || n.midi == $0 + 24 || abs(n.midi - $0) == 1 }
+        }.map(\.pitchClass))
+        // A semitone off a shape note is the detector smearing between neighbours, not a string.
+        result.strayLowNote = frame.notes.contains { n in
+            n.strength >= presence && n.midi < lowestNote + 12 && !shape.contains { abs($0 - n.midi) <= 1 }
+        }
         // Keep the plain check's allowance for a fifth buried under the root's own 12th.
         let fifth = chord.root.pitchClass + 7
         if result.missing.contains(fifth), !result.missing.contains(chord.root.pitchClass),
@@ -190,6 +205,12 @@ public struct ChordMatcher: Sendable {
     public static let windowPresence = 0.3
     /// Most of the window a wrong note may show up in.
     public static let windowWrong = 0.2
+    /// Most of the window a note outside the shape may show up on the low strings.
+    public static let windowStray = 0.1
+    /// Most of the window a faint note outside the chord may ring in.
+    public static let windowFaint = 0.4
+    /// Frames needed before the window can decide.
+    public static let windowMinimum = 12
 
     public init(target: Chord, lowestNote: Int = 40, requiredFrames: Int = 2) {
         self.target = target
@@ -208,8 +229,11 @@ public struct ChordMatcher: Sendable {
         let settled = frame.level <= previousLevel * 1.12
         previousLevel = frame.level
         streak = check.isMatch && settled ? streak + 1 : 0
-        if streak >= requiredFrames { return true }
-        return windowMatch(check, sounding: !frame.notes.isEmpty)
+        let pooled = windowMatch(check, sounding: !frame.notes.isEmpty)
+        // With a known shape, the pooled string-by-string verdict has the final word: a
+        // chord that shares most notes with the target (G for Gmaj9) can pass frame by frame.
+        if !shape.isEmpty && windowFrames > 0 { return pooled }
+        return streak >= requiredFrames || pooled
     }
 
     private mutating func windowMatch(_ check: ChordCheck, sounding: Bool) -> Bool {
@@ -217,8 +241,8 @@ public struct ChordMatcher: Sendable {
         guard sounding else { recent.removeAll(); return false }
         recent.append(check)
         if recent.count > windowFrames { recent.removeFirst(recent.count - windowFrames) }
-        guard recent.count == windowFrames else { return false }
-        let n = Double(windowFrames)
+        guard recent.count >= min(windowFrames, Self.windowMinimum) else { return false }
+        let n = Double(recent.count)
         for pc in target.requiredPitchClasses {
             let heard = recent.filter { !$0.missing.contains(pc) }.count
             if Double(heard) / n < Self.windowPresence { return false }
@@ -227,7 +251,15 @@ public struct ChordMatcher: Sendable {
         for c in recent { for pc in c.extra { wrong[pc, default: 0] += 1 } }
         if wrong.values.contains(where: { Double($0) / n > Self.windowWrong }) { return false }
         let badBass = recent.filter { !$0.bassMatches }.count
-        return Double(badBass) / n <= 0.3
+        guard Double(badBass) / n <= 0.3 else { return false }
+        guard !shape.isEmpty else { return true }
+        // The low strings must not ring notes outside the shape: an A2 where the shape has a
+        // B2 is what tells G from Gmaj9 when the upper strings agree.
+        var faint: [PitchClass: Int] = [:]
+        for c in recent { for pc in c.faintExtra { faint[pc, default: 0] += 1 } }
+        if faint.values.contains(where: { Double($0) / n > Self.windowFaint }) { return false }
+        let stray = recent.filter(\.strayLowNote).count
+        return Double(stray) / n <= Self.windowStray
     }
 
     public mutating func reset(target: Chord? = nil) {

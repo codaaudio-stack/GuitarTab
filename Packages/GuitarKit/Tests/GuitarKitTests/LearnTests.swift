@@ -60,6 +60,7 @@ final class LearnTests: XCTestCase {
     func testTrackerAcceptsTheRightChordOnly() {
         let d = Chord(root: PitchClass(2), type: .named("maj"))
         let dmaj7 = Chord(root: PitchClass(2), type: .named("maj7"))
+        let g = Chord(root: PitchClass(7), type: .named("maj"))
         let dm = Chord(root: PitchClass(2), type: .named("m"))
         let e = Chord(root: PitchClass(4), type: .named("maj"))
         let right = track(d, target: d)
@@ -155,6 +156,14 @@ final class LearnTests: XCTestCase {
         XCTAssertFalse(trackShape(played: "3-2-0-0-3-3", target: gmaj9, shown: "3-2-0-2-0-2"))
         XCTAssertFalse(trackShape(played: "5-7-7-5-5-5", target: am9, shown: "5-7-5-5-5-7"))
         XCTAssertFalse(trackShape(played: "x-x-0-2-3-2", target: dmaj7, shown: "x-x-0-2-2-2"))
+        // And the other way round: a Gmaj9 strummed must not pass for its neighbours.
+        let gmaj7 = Chord(root: PitchClass(7), type: .named("maj7"))
+        let g6 = Chord(root: PitchClass(7), type: .named("6"))
+        let em9 = Chord(root: PitchClass(4), type: .named("m9"))
+        let g = Chord(root: PitchClass(7), type: .named("maj"))
+        for (target, shown) in [(g, "3-2-0-0-0-3"), (gmaj7, "3-x-4-4-3-x"), (g6, "3-x-2-4-3-x"), (em9, "0-2-0-0-0-2")] {
+            XCTAssertFalse(trackShape(played: "3-0-0-0-0-2", target: target, shown: shown), "Gmaj9 taken for \(target.symbol) \(shown)")
+        }
     }
 
     func testParseChord() {

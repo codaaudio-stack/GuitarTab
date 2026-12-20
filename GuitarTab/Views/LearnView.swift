@@ -36,7 +36,8 @@ struct LearnView: View {
             default:
                 HStack(alignment: .top, spacing: 18) {
                     ChordCard(chord: session.chord, voicing: session.voicing, previous: session.previous, state: audio.targetState,
-                              celebrating: session.celebrating, skip: skip, goBack: goBack)
+                              celebrating: session.celebrating, holding: Bindable(session).holding,
+                              skip: skip, goBack: goBack)
                         .frame(maxWidth: .infinity)
                         .frame(height: 250)
                     LearnControls(stats: session.stats, personalBest: session.personalBest) { confirmFresh = true }
@@ -65,7 +66,7 @@ struct LearnView: View {
             if session.chord == nil { advance() } else { resume() }
         }
         .onDisappear {
-            audio.setChordTarget(nil)
+            audio.clearChordTarget(ifGeneration: session.targetGeneration)
             audio.release()
         }
         .onChange(of: settings.learnLevel) { _, level in session.deck.level = level }
@@ -146,7 +147,7 @@ struct LearnView: View {
         session.chord = next
         session.voicing = shape
         session.targetGeneration = audio.setChordTarget(next)
-        if shape != nil { return }
+        if shape != nil { audio.setChordShape(shape); return }
         let tuning = settings.tuning
         Task {
             let found = await Task.detached(priority: .userInitiated) {
@@ -157,6 +158,7 @@ struct LearnView: View {
             guard !found.isEmpty else { session.chord = nil; advance(); return }
             let index = session.deck.voicingIndex(count: found.count)
             withAnimation(.spring(response: 0.4, dampingFraction: 0.85)) { session.voicing = found[index] }
+            audio.setChordShape(found[index])
         }
     }
 
@@ -184,12 +186,24 @@ struct LearnView: View {
 
     private func succeeded(after seconds: Double?) {
         session.stats.played += 1
-        session.stats.streak += 1
-        session.stats.best = max(session.stats.best, session.stats.streak)
-        session.recordStreak()
         if let seconds { session.stats.times.append(seconds) }
         session.celebrating = true
         let mine = session.generation
+        if session.holding {
+            // Practising one chord over and over: no streak, just play it again.
+            Task {
+                try? await Task.sleep(for: .milliseconds(1100))
+                guard mine == session.generation, session.holding else {
+                    if mine == session.generation { advance() }
+                    return
+                }
+                resume()
+            }
+            return
+        }
+        session.stats.streak += 1
+        session.stats.best = max(session.stats.best, session.stats.streak)
+        session.recordStreak()
         Task {
             try? await Task.sleep(for: .milliseconds(1100))
             guard mine == session.generation else { return }
@@ -212,6 +226,8 @@ final class LearnSession {
     var revealed = false
     var stats = LearnStats()
     var celebrating = false
+    /// Hold: stay on this chord after playing it right, to practise it again and again.
+    var holding = false
     /// The chord before this one, with the shape it was shown in.
     var previous: (chord: Chord, voicing: Voicing?)?
     /// Longest streak ever.
@@ -251,6 +267,7 @@ private struct ChordCard: View {
     let previous: (chord: Chord, voicing: Voicing?)?
     let state: ChordTargetTracker.State
     let celebrating: Bool
+    @Binding var holding: Bool
     let skip: () -> Void
     let goBack: () -> Void
 
@@ -282,6 +299,13 @@ private struct ChordCard: View {
                         }
                         .controlSize(.large)
                         .help("Skip this chord (→)")
+                        Toggle(isOn: $holding) {
+                            Label(holding ? "Holding" : "Hold", systemImage: holding ? "pin.fill" : "pin")
+                                .frame(minWidth: 108)
+                        }
+                        .toggleStyle(.button)
+                        .tint(Theme.accent)
+                        .help("Stay on this chord to practise it again and again. Reps on hold don't add to your streak.")
                         if let previous {
                             HStack(spacing: 6) {
                                 Button(action: goBack) {

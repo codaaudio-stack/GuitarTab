@@ -111,6 +111,7 @@ struct ChordBrowserView: View {
             if on { audio.acquire(); listen() } else { stopListening() }
         }
         .onChange(of: chord.id) { _, _ in if checking { listen() } }
+        .onChange(of: voicing) { _, v in if checking { audio.setChordShape(v) } }
         .onChange(of: audio.targetState.matched) { _, matched in
             guard checking, matched, audio.targetState.generation == targetGeneration else { return }
             correct = true
@@ -182,11 +183,12 @@ struct ChordBrowserView: View {
     private func listen() {
         correct = false
         targetGeneration = audio.setChordTarget(chord)
+        audio.setChordShape(voicing)
     }
 
     private func stopListening() {
         correct = false
-        audio.setChordTarget(nil)
+        audio.clearChordTarget(ifGeneration: targetGeneration)
         audio.release()
     }
 

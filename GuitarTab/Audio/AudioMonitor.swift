@@ -344,6 +344,23 @@ final class AudioMonitor {
         return generation
     }
 
+    /// Stops checking, but only if the target is still the one this caller set. Another page
+    /// may already have set its own (SwiftUI shows the new page before the old one goes).
+    func clearChordTarget(ifGeneration generation: Int) {
+        guard chordTarget.read().generation == generation else { return }
+        setChordTarget(nil)
+    }
+
+    /// Tells the checker which shape is shown (nil: any shape), so it can listen string by string.
+    func setChordShape(_ voicing: Voicing?) {
+        let open = settings.tuning.openNotes
+        let notes = voicing?.frets.enumerated().compactMap { i, fret -> Int? in
+            guard let fret, open.indices.contains(i) else { return nil }
+            return open[i] + fret
+        } ?? []
+        chordTarget.setShape(notes)
+    }
+
     // MARK: Listen-back
 
     /// Output route chosen for the active output device: first channel and stereo.
