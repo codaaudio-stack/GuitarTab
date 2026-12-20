@@ -186,8 +186,8 @@ public enum ToneCatalog {
             + cabEQBands.indices.map { ToneParameter(eqID($0), eqLabel($0), .decibels, -12...12, 0) }
     }
 
-    /// Centre frequencies of the cab's 12-band graphic EQ, in Hz.
-    public static let cabEQBands: [Double] = [63, 100, 160, 250, 400, 630, 1000, 1600, 2500, 4000, 6300, 10000]
+    /// Centre frequencies of the cab's 13-band graphic EQ, in Hz.
+    public static let cabEQBands: [Double] = [63, 100, 160, 250, 400, 500, 630, 1000, 1600, 2500, 4000, 6300, 10000]
     public static func eqID(_ band: Int) -> String { "eq\(band)" }
     public static func eqLabel(_ band: Int) -> String {
         let f = cabEQBands[band]

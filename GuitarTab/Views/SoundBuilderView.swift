@@ -585,7 +585,7 @@ private struct TempoControl: View {
 
 // MARK: Graphic EQ
 
-/// The cab's 12-band graphic EQ: drag a band up or down, double-click it to flatten.
+/// The cab’s 13-band graphic EQ: drag a band up or down, double-click it to flatten.
 private struct GraphicEQ: View {
     @Environment(ToneLibrary.self) private var library
     let kind: ToneBlockKind
@@ -597,7 +597,7 @@ private struct GraphicEQ: View {
                 Text("Cab EQ")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(Theme.textPrimary)
-                Text("12-band, ±12 dB")
+                Text("13-band, ±12 dB")
                     .font(.system(size: 11))
                     .foregroundStyle(Theme.textTertiary)
                 Spacer()

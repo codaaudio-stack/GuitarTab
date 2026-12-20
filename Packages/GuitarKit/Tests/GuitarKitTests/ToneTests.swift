@@ -173,7 +173,7 @@ final class ToneTests: XCTestCase {
             var p = TonePreset.studioClean
             for k in [ToneBlockKind.comp, .delay, .reverb] { p[k].enabled = false }
             p[.input].setValue(.input, "gate", -96)
-            p[.cab].setValue(.cab, ToneCatalog.eqID(6), gain)   // 1 kHz
+            p[.cab].setValue(.cab, ToneCatalog.eqID(ToneCatalog.cabEQBands.firstIndex(of: 1000)!), gain)   // 1 kHz
             let chain = ToneChain(sampleRate: sr)
             chain.update(p)
             let n = Int(sr)
