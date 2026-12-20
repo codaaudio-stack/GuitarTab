@@ -80,12 +80,18 @@ public final class ChordFollower: @unchecked Sendable {
     /// aside as the root's 5th harmonic, leaving a "5" chord. Improvise needs to know major
     /// from minor. Any trace of a minor third counts (no string of a major chord makes one),
     /// but a major third needs more, because the root's own 5th harmonic is one.
-    public static var minorTrace: Float = 0.02
-    public static var majorTrace: Float = 0.04
+    public static var minorTrace: Float = 0.03
+    public static var majorTrace: Float = 0.06
 
-    static func withThird(_ chord: Chord?, pooled: PolyphonicFrame, style: AccidentalStyle) -> Chord? {
-        guard let chord, chord.type.id == "5" else { return chord }
-        let w = pooled.pitchClassStrengths
+    static func withThird(_ chord: Chord?, frames: [PolyphonicFrame], style: AccidentalStyle) -> Chord? {
+        guard let chord, chord.type.id == "5", !frames.isEmpty else { return chord }
+        // Averaged over every reading in the window, so a third that shows in only one or
+        // two readings (too few to make the pooled chord) still counts as a trace.
+        var w = [Float](repeating: 0, count: 12)
+        for f in frames {
+            let top = f.notes.map(\.strength).max() ?? 1
+            for (i, v) in f.pitchClassStrengths.enumerated() { w[i] += v / max(top, 1e-6) / Float(frames.count) }
+        }
         let root = chord.root.pitchClass
         let major = w[(root + 4).value], minor = w[(root + 3).value]
         let id: String
@@ -145,7 +151,7 @@ public final class ChordFollower: @unchecked Sendable {
         let pooled = Self.pooled(frames)
         let overtones = Self.faintFifths(pooled, sources: frames)
         let guesses = pooled.notes.count >= 3 ? ChordRecognizer.identify(pooled, style: style, limit: 6, lowestNote: lowestNote) : []
-        let guess = Self.withThird(Self.name(guesses, overtones: overtones, style: style), pooled: pooled, style: style)
+        let guess = Self.withThird(Self.name(guesses, overtones: overtones, style: style), frames: frames, style: style)
         if debug { print(String(format: "%.2f", time), pooled.notes.map { "\($0.midi):\(String(format: "%.2f", $0.strength))" }, guesses.prefix(3).map { "\($0.chord.symbol) \(String(format: "%.2f", $0.score))" }, overtones.map(\.value), guess?.symbol ?? "-") }
         if let guess { chords[guess.id] = guess }
         recent.append(guess?.id)

@@ -309,8 +309,11 @@ private struct PageSwitch: View {
     private var shift: CGFloat {
         guard let natural else { return 0 }
         let target = max(alignment.contentLeading ?? Self.minimumX, Self.minimumX)
-        return target - natural
+        // The slot's measured x reads ~32 pt left of where the toolbar draws it.
+        return target - natural - Self.drawnInset
     }
+
+    private static let drawnInset: CGFloat = 32
 
     var body: some View {
         // Measured on a fixed slot that the offset doesn't move: a view inside an offset
