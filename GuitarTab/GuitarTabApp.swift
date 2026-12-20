@@ -47,6 +47,7 @@ struct GuitarTabApp: App {
             SettingsView()
                 .environment(settings)
                 .environment(audio)
+                .environment(favorites)
         }
     }
 }

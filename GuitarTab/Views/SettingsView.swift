@@ -3,6 +3,8 @@ import GuitarKit
 
 struct SettingsView: View {
     @Environment(AppSettings.self) private var settings
+    @Environment(Favorites.self) private var favorites
+    @State private var confirmClear = false
 
     var body: some View {
         @Bindable var settings = settings
@@ -34,9 +36,20 @@ struct SettingsView: View {
                         ForEach(NoteLabelStyle.allCases) { Text($0.title).tag($0) }
                     }
                 }
+                Section("Favorites") {
+                    LabeledContent("Favorite chords", value: "\(favorites.items.count)")
+                    Button("Clear all favorites…", role: .destructive) { confirmClear = true }
+                        .disabled(favorites.items.isEmpty)
+                }
             }
             .formStyle(.grouped)
             .tabItem { Label("General", systemImage: "guitars") }
+            .alert("Clear all \(favorites.items.count) favorite chords?", isPresented: $confirmClear) {
+                Button("Clear all", role: .destructive) { favorites.removeAll() }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("This removes every chord from Favorite chords. It can't be undone.")
+            }
 
             AudioSettingsTab()
                 .tabItem { Label("Audio", systemImage: "waveform") }
