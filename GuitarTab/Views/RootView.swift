@@ -72,6 +72,12 @@ struct RootView: View {
             }
         }
         .modifier(PracticeToolbar(show: page == .practice))
+        .onReceive(NotificationCenter.default.publisher(for: .layoutSnapshotSelect)) { note in
+            guard let name = note.object as? String else { return }
+            if name == "sound" { page = .sound; return }
+            page = .practice
+            section = AppSection(rawValue: name) ?? .chords
+        }
         .tint(Theme.accent)
     }
 }

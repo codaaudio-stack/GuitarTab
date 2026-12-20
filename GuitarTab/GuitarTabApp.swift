@@ -16,6 +16,7 @@ struct GuitarTabApp: App {
         let audio = AudioMonitor(settings: settings)
         _audio = State(initialValue: audio)
         _tones = State(initialValue: ToneLibrary(audio: audio))
+        LayoutSnapshots.runIfRequested()
     }
 
     /// Settings the detectors depend on.
