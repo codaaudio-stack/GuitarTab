@@ -476,7 +476,7 @@ private struct LearnControls: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
                     Text("Chord mix").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.textPrimary)
@@ -492,19 +492,22 @@ private struct LearnControls: View {
             Toggle("Show the shape", isOn: Bindable(settings).learnShowShape)
                 .toggleStyle(.switch)
                 .help("Turn off to test yourself on the chord name alone")
-            Divider()
-            HStack(spacing: 0) {
-                StatTile(value: "\(stats.streak)", label: "Streak", accent: stats.streak >= 5,
-                         note: personalBest > 0 ? "Best \(personalBest)" : nil)
-                StatTile(value: "\(stats.played)", label: "Played")
-                StatTile(value: stats.averageTime.map { String(format: "%.1fs", $0) } ?? "–", label: "Avg time")
+            HStack(spacing: 8) {
+                StatTile(value: "\(stats.streak)", label: "Streak",
+                         note: "Best \(personalBest)", noteColor: Theme.fifth)
+                    .help("Your longest streak ever is in green")
+                StatTile(value: "\(stats.played)", label: "Played", note: "\(stats.skipped) skipped")
+                StatTile(value: stats.averageTime.map { String(format: "%.1fs", $0) } ?? "–", label: "Avg time",
+                         note: "last 20")
             }
-            HStack {
-                Spacer()
-                Button("Start fresh", systemImage: "arrow.counterclockwise", action: startFresh)
-                    .controlSize(.small)
-                    .help("Reset this session's streak and counts and deal a new chord")
+            Button(action: startFresh) {
+                Label("Start fresh", systemImage: "arrow.counterclockwise")
+                    .font(.system(size: 12, weight: .semibold))
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 30)
             }
+            .buttonStyle(CardActionStyle())
+            .help("Reset this session's streak and counts and deal a new chord")
             Spacer(minLength: 0)
         }
         .padding(18)
@@ -512,30 +515,33 @@ private struct LearnControls: View {
     }
 }
 
+/// One stat: value, label and a small note, in the same rounded tile as the card's buttons.
 private struct StatTile: View {
     let value: String
     let label: String
-    var accent = false
-    /// A line under the label, in green (the personal best).
-    var note: String? = nil
+    let note: String
+    var noteColor: Color = Theme.textTertiary
 
     var body: some View {
         VStack(spacing: 2) {
             Text(value)
                 .font(.system(size: 22, weight: .bold).monospacedDigit())
-                .foregroundStyle(accent ? Theme.fifth : Theme.textPrimary)
+                .foregroundStyle(Theme.textPrimary)
                 .contentTransition(.numericText())
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
             Text(label.uppercased())
                 .font(.system(size: 9.5, weight: .bold))
                 .tracking(0.5)
                 .foregroundStyle(Theme.textTertiary)
-            if let note {
-                Text(note)
-                    .font(.system(size: 11, weight: .bold).monospacedDigit())
-                    .foregroundStyle(Theme.fifth)
-                    .help("Your longest streak ever")
-            }
+            Text(note)
+                .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                .foregroundStyle(noteColor)
+                .lineLimit(1)
         }
         .frame(maxWidth: .infinity)
+        .padding(.vertical, 8)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.control))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.panelStroke, lineWidth: 1))
     }
 }
