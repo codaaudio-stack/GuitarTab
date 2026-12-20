@@ -420,11 +420,14 @@ private struct ParameterRow: View {
             Toggle(p.name, isOn: Binding(get: { binding.wrappedValue >= 0.5 }, set: { binding.wrappedValue = $0 ? 1 : 0 }))
                 .toggleStyle(.switch)
         case let .choice(options):
-            Picker(p.name, selection: Binding(get: { Int(binding.wrappedValue.rounded()) }, set: { binding.wrappedValue = Double($0) })) {
+            let picker = Picker(p.name, selection: Binding(get: { Int(binding.wrappedValue.rounded()) }, set: { binding.wrappedValue = Double($0) })) {
                 ForEach(options.indices, id: \.self) { Text(options[$0]).tag($0) }
             }
-            .pickerStyle(options.count <= 3 ? .segmented : .menu)
-            .fixedSize()
+            if options.count <= 3 {
+                picker.pickerStyle(.segmented).fixedSize()
+            } else {
+                picker.pickerStyle(.menu).fixedSize()
+            }
         default:
             EmptyView()
         }
