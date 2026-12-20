@@ -11,6 +11,11 @@ enum ChordDisplayMode: String, CaseIterable, Identifiable {
 struct ChordBrowserView: View {
     @Environment(AppSettings.self) private var settings
     @Environment(Favorites.self) private var favorites
+    @Environment(AudioMonitor.self) private var audio
+    /// Listening to check the chord on screen.
+    @State private var checking = false
+    @State private var targetGeneration = -1
+    @State private var correct = false
 
     @State private var root = PitchClass(1)
     /// Lowest note when it isn't the root (inversions and slash chords).
@@ -54,6 +59,12 @@ struct ChordBrowserView: View {
                         .frame(width: 220)
                         HeartButton(on: favorites.contains(chord, voicing)) { favorites.toggle(chord, voicing) }
                             .help("Favorite this chord in this shape")
+                        Toggle(isOn: $checking) {
+                            Label("Check my playing", systemImage: checking ? "ear.fill" : "ear")
+                        }
+                        .toggleStyle(.button)
+                        .tint(Theme.fifth)
+                        .help("Listen and tell me if I'm playing this chord right")
                         Spacer(minLength: 0)
                     }
                 }
@@ -68,6 +79,19 @@ struct ChordBrowserView: View {
                 .frame(height: 270)
                 .padding(18)
                 .glassPanel(cornerRadius: 22)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 22, style: .continuous)
+                        .strokeBorder(Theme.fifth, lineWidth: correct ? 3 : 0)
+                        .shadow(color: Theme.fifth.opacity(correct ? 0.6 : 0), radius: 12))
+                .overlay(alignment: .bottomTrailing) {
+                    if checking {
+                        ChordCheckBar(chord: chord, state: audio.targetState, correct: correct, status: audio.status)
+                            .padding(12)
+                            .transition(.opacity.combined(with: .move(edge: .bottom)))
+                    }
+                }
+                .animation(.easeOut(duration: 0.2), value: checking)
+                .animation(.easeOut(duration: 0.25), value: correct)
 
             VoicingStrip(voicings: voicings, selected: $selected)
 
@@ -83,6 +107,22 @@ struct ChordBrowserView: View {
         .padding(.horizontal, 28)
         .padding(.bottom, 20)
         .task(id: voicingKey) { await loadVoicings() }
+        .onChange(of: checking) { _, on in
+            if on { audio.acquire(); listen() } else { stopListening() }
+        }
+        .onChange(of: chord.id) { _, _ in if checking { listen() } }
+        .onChange(of: audio.targetState.matched) { _, matched in
+            guard checking, matched, audio.targetState.generation == targetGeneration else { return }
+            correct = true
+            let mine = targetGeneration
+            Task {
+                // Show it, then listen again so the chord can be practised over and over.
+                try? await Task.sleep(for: .milliseconds(1500))
+                guard checking, mine == targetGeneration else { return }
+                listen()
+            }
+        }
+        .onDisappear { if checking { stopListening() } }
         .onAppear { if let f = favorites.takePendingOpen() { open(f) } }
         .onChange(of: favorites.openRequests) { _, _ in if let f = favorites.takePendingOpen() { open(f) } }
         .onChange(of: root) { _, _ in
@@ -137,6 +177,17 @@ struct ChordBrowserView: View {
             selected = pendingFrets.flatMap { f in result.firstIndex { $0.frets == f } } ?? 0
             pendingFrets = nil
         }
+    }
+
+    private func listen() {
+        correct = false
+        targetGeneration = audio.setChordTarget(chord)
+    }
+
+    private func stopListening() {
+        correct = false
+        audio.setChordTarget(nil)
+        audio.release()
     }
 
     /// Shows a favorite: its root, type, bass and the saved shape.
@@ -473,3 +524,57 @@ struct BassPicker: View {
     }
 }
 
+
+
+/// While checking in the Chords page: each chord tone lights up as it's heard, then what's
+/// missing or wrong, or a tick when the chord is right.
+struct ChordCheckBar: View {
+    @Environment(AppSettings.self) private var settings
+    let chord: Chord
+    let state: ChordTargetTracker.State
+    let correct: Bool
+    let status: AudioMonitor.Status
+
+    var body: some View {
+        HStack(spacing: 10) {
+            HStack(spacing: 5) {
+                ForEach(Array(chord.notes.enumerated()), id: \.offset) { i, note in
+                    NoteChip(name: note.description, step: chord.type.intervals[i].description,
+                             heard: state.heard.contains(note.pitchClass) || correct,
+                             missing: state.playing && state.missing.contains(note.pitchClass))
+                        .scaleEffect(0.85)
+                }
+            }
+            message
+                .font(.system(size: 13, weight: .semibold))
+                .frame(minWidth: 150, alignment: .leading)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Theme.panelStroke))
+    }
+
+    @ViewBuilder private var message: some View {
+        let style = settings.accidentalStyle
+        if case .denied = status {
+            Label("Microphone access is off", systemImage: "mic.slash").foregroundStyle(Theme.second)
+        } else if case .failed = status {
+            Label("Input unavailable", systemImage: "exclamationmark.triangle").foregroundStyle(Theme.second)
+        } else if correct {
+            Label("Correct!", systemImage: "checkmark.circle.fill").foregroundStyle(Theme.fifth)
+        } else if !state.playing {
+            Label("Play it", systemImage: "waveform").foregroundStyle(Theme.textSecondary)
+        } else if !state.extra.isEmpty {
+            Label("Wrong: " + state.extra.sorted().map { chord.spelledNote(for: $0, style: style).description }.joined(separator: ", "),
+                  systemImage: "xmark.circle.fill").foregroundStyle(Theme.third)
+        } else if !state.missing.isEmpty {
+            Label("Missing: " + state.missing.sorted().map { chord.spelledNote(for: $0, style: style).description }.joined(separator: ", "),
+                  systemImage: "circle.dashed").foregroundStyle(Theme.second)
+        } else if !state.bassMatches, let bass = chord.bass {
+            Label("Lowest note: \(bass.description)", systemImage: "arrow.down.circle").foregroundStyle(Theme.second)
+        } else {
+            Label("Listening…", systemImage: "ear").foregroundStyle(Theme.textSecondary)
+        }
+    }
+}

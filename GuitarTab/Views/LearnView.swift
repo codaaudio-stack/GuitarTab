@@ -322,7 +322,7 @@ struct HeartButton: View {
     }
 }
 
-private struct NoteChip: View {
+struct NoteChip: View {
     let name: String
     let step: String
     let heard: Bool
