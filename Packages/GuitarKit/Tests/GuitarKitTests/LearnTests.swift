@@ -156,6 +156,8 @@ final class LearnTests: XCTestCase {
         XCTAssertFalse(trackShape(played: "3-2-0-0-3-3", target: gmaj9, shown: "3-2-0-2-0-2"))
         XCTAssertFalse(trackShape(played: "5-7-7-5-5-5", target: am9, shown: "5-7-5-5-5-7"))
         XCTAssertFalse(trackShape(played: "x-x-0-2-3-2", target: dmaj7, shown: "x-x-0-2-2-2"))
+        // An open low E left ringing under an A is a chord tone, not a wrong string.
+        XCTAssertTrue(trackShape(played: "0-0-2-2-2-0", target: Chord(root: PitchClass(9), type: .named("maj")), shown: "x-0-2-2-2-0"))
         // And the other way round: a Gmaj9 strummed must not pass for its neighbours.
         let gmaj7 = Chord(root: PitchClass(7), type: .named("maj7"))
         let g6 = Chord(root: PitchClass(7), type: .named("6"))

@@ -15,6 +15,12 @@ public struct ChordCheck: Sendable, Equatable {
     /// Shape check only: notes outside the chord heard even faintly, on a pitch no string of
     /// the shape explains. One frame proves nothing; ringing through most of a strum does.
     public var faintExtra: Set<PitchClass> = []
+    /// Shape check only: faint notes outside the chord that only an overtone of the shape
+    /// explains, with the strings that could make them. They count as wrong when none of those
+    /// strings is actually heard (an F♯4 is a B2's 12th only if there is a B2).
+    public var overtoneOnly: [PitchClass: Set<Int>] = [:]
+    /// Shape check only: the shape's strings heard on their own pitch or an octave up.
+    public var stringsHeard: Set<Int> = []
 
     public var isMatch: Bool { missing.isEmpty && extra.isEmpty && bassMatches }
 }
@@ -129,9 +135,18 @@ public enum ChordRecognizer {
             n.strength >= presence && !tones.contains(n.pitchClass) && !overtones.contains(n.midi)
                 && !shape.contains { n.midi == $0 + 12 || n.midi == $0 + 24 || abs(n.midi - $0) == 1 }
         }.map(\.pitchClass))
+        for n in frame.notes where n.strength >= presence && !tones.contains(n.pitchClass) && overtones.contains(n.midi)
+            && !shape.contains(where: { n.midi == $0 + 12 || n.midi == $0 + 24 || abs(n.midi - $0) == 1 }) {
+            let sources = Set(shape.filter { s in shapeOvertones.contains(n.midi - s) })
+            result.overtoneOnly[n.pitchClass, default: []].formUnion(sources)
+        }
+        let sounding = Set(frame.notes.filter { $0.strength >= presence }.map(\.midi))
+        result.stringsHeard = Set(shape.filter { sounding.contains($0) || sounding.contains($0 + 12) })
         // A semitone off a shape note is the detector smearing between neighbours, not a string.
+        // A chord tone on the low strings (an open low E left ringing under an A) is harmless.
         result.strayLowNote = frame.notes.contains { n in
-            n.strength >= presence && n.midi < lowestNote + 12 && !shape.contains { abs($0 - n.midi) <= 1 }
+            n.strength >= presence && n.midi < lowestNote + 12 && !tones.contains(n.pitchClass)
+                && !shape.contains { abs($0 - n.midi) <= 1 }
         }
         // Keep the plain check's allowance for a fifth buried under the root's own 12th.
         let fifth = chord.root.pitchClass + 7
@@ -209,6 +224,8 @@ public struct ChordMatcher: Sendable {
     public static let windowStray = 0.1
     /// Most of the window a faint note outside the chord may ring in.
     public static let windowFaint = 0.4
+    /// Share of the window a string must be heard in before its overtones are excused.
+    public static let windowSource = 0.1
     /// Frames needed before the window can decide.
     public static let windowMinimum = 12
 
@@ -256,7 +273,14 @@ public struct ChordMatcher: Sendable {
         // The low strings must not ring notes outside the shape: an A2 where the shape has a
         // B2 is what tells G from Gmaj9 when the upper strings agree.
         var faint: [PitchClass: Int] = [:]
-        for c in recent { for pc in c.faintExtra { faint[pc, default: 0] += 1 } }
+        var stringShare: [Int: Int] = [:]
+        for c in recent { for s in c.stringsHeard { stringShare[s, default: 0] += 1 } }
+        let ringing = Set(stringShare.filter { Double($0.value) / n >= Self.windowSource }.keys)
+        for c in recent {
+            var wrong = c.faintExtra
+            for (pc, sources) in c.overtoneOnly where sources.isDisjoint(with: ringing) { wrong.insert(pc) }
+            for pc in wrong { faint[pc, default: 0] += 1 }
+        }
         if faint.values.contains(where: { Double($0) / n > Self.windowFaint }) { return false }
         let stray = recent.filter(\.strayLowNote).count
         return Double(stray) / n <= Self.windowStray
