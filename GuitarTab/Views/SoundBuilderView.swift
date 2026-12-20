@@ -395,22 +395,35 @@ private struct ParameterRow: View {
     var knobSize: CGFloat
 
     var body: some View {
-        let continuous = model.parameters.filter(\.isContinuous)
+        let continuous = model.parameters.filter { $0.isContinuous && !$0.isEQBand }
         let discrete = model.parameters.filter { !$0.isContinuous }
+        let bands = model.parameters.filter(\.isEQBand)
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .top, spacing: knobSize * 0.35) {
                 ForEach(continuous) { p in
                     Knob(parameter: p,
                          value: Binding(get: { library.value(kind, p.id) }, set: { library.setValue(kind, p.id, $0) }),
                          size: knobSize)
+                        .opacity(inactive(p) ? 0.4 : 1)
                 }
             }
             if !discrete.isEmpty {
                 HStack(spacing: 18) {
-                    ForEach(discrete) { p in discreteControl(p) }
+                    ForEach(discrete) { p in discreteControl(p).opacity(inactive(p) ? 0.4 : 1) }
                 }
             }
+            if !bands.isEmpty {
+                GraphicEQ(kind: kind, bands: bands)
+                    .padding(.top, 6)
+            }
         }
+    }
+
+    /// The delay's Time knob does nothing while synced, and the note value nothing while not.
+    private func inactive(_ p: ToneParameter) -> Bool {
+        guard kind == .delay else { return false }
+        let synced = library.value(.delay, "sync") >= 0.5
+        return (p.id == "ms" && synced) || (p.id == "division" && !synced)
     }
 
     @ViewBuilder private func discreteControl(_ p: ToneParameter) -> some View {
@@ -460,7 +473,7 @@ private struct QuickEffectPanel: View {
             .labelsHidden()
 
             VStack(spacing: 8) {
-                ForEach(model.parameters) { p in
+                ForEach(model.parameters.filter { !$0.isEQBand }) { p in
                     QuickSlider(kind: kind, parameter: p)
                 }
                 if kind == .delay {
@@ -539,6 +552,93 @@ private struct TempoControl: View {
         let gaps = zip(taps.dropFirst(), taps).map { $0.timeIntervalSince($1) }
         let avg = gaps.reduce(0, +) / Double(gaps.count)
         if avg > 0 { library.setTempo(60 / avg) }
+    }
+}
+
+// MARK: Graphic EQ
+
+/// The cab's 12-band graphic EQ: drag a band up or down, double-click it to flatten.
+private struct GraphicEQ: View {
+    @Environment(ToneLibrary.self) private var library
+    let kind: ToneBlockKind
+    let bands: [ToneParameter]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("Cab EQ")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Theme.textPrimary)
+                Text("12-band, ±12 dB")
+                    .font(.system(size: 11))
+                    .foregroundStyle(Theme.textTertiary)
+                Spacer()
+                Button("Flat") { for b in bands { library.setValue(kind, b.id, 0) } }
+                    .controlSize(.small)
+                    .disabled(bands.allSatisfy { abs(library.value(kind, $0.id)) < 0.05 })
+            }
+            HStack(spacing: 0) {
+                ForEach(bands) { b in
+                    EQBandSlider(parameter: b,
+                                 value: Binding(get: { library.value(kind, b.id) }, set: { library.setValue(kind, b.id, $0) }))
+                        .frame(maxWidth: .infinity)
+                }
+            }
+            .frame(height: 170)
+        }
+        .padding(14)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.control.opacity(0.6)))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.panelStroke))
+    }
+}
+
+private struct EQBandSlider: View {
+    let parameter: ToneParameter
+    @Binding var value: Double
+    @State private var dragging = false
+
+    var body: some View {
+        VStack(spacing: 4) {
+            GeometryReader { geo in
+                let h = geo.size.height
+                let mid = geo.size.width / 2
+                let y = 8 + (h - 16) * (1 - (value + 12) / 24)
+                let zero = 8 + (h - 16) * 0.5
+                ZStack(alignment: .topLeading) {
+                    Rectangle().fill(Theme.textTertiary.opacity(0.6))
+                        .frame(width: 14, height: 1)
+                        .position(x: mid, y: zero)
+                    Capsule().fill(Theme.panelStroke)
+                        .frame(width: 4, height: h - 16)
+                        .position(x: mid, y: h / 2)
+                    Rectangle().fill(Theme.accent)
+                        .frame(width: 4, height: abs(y - zero))
+                        .position(x: mid, y: (y + zero) / 2)
+                    Circle()
+                        .fill(dragging ? Theme.accent : Theme.control)
+                        .overlay(Circle().strokeBorder(Theme.accent, lineWidth: 2))
+                        .shadow(color: .black.opacity(0.15), radius: 2, y: 1)
+                        .frame(width: 14, height: 14)
+                        .position(x: mid, y: y)
+                }
+                .contentShape(Rectangle())
+                .gesture(DragGesture(minimumDistance: 0)
+                    .onChanged { g in
+                        dragging = true
+                        let v = (1 - (g.location.y - 8) / (h - 16)) * 24 - 12
+                        value = parameter.clamp((v * 2).rounded() / 2)
+                    }
+                    .onEnded { _ in dragging = false })
+                .onTapGesture(count: 2) { value = 0 }
+            }
+            Text(parameter.name)
+                .font(.system(size: 10, weight: .medium).monospacedDigit())
+                .foregroundStyle(Theme.textSecondary)
+            Text(abs(value) < 0.05 ? "0" : String(format: "%+.1f", value))
+                .font(.system(size: 9.5).monospacedDigit())
+                .foregroundStyle(abs(value) < 0.05 ? Theme.textTertiary : Theme.accent)
+        }
+        .help("\(parameter.name) Hz. Drag up or down; double-click for 0 dB.")
     }
 }
 

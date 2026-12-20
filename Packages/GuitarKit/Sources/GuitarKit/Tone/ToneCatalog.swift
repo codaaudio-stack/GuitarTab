@@ -58,6 +58,9 @@ public struct ToneParameter: Sendable, Identifiable, Equatable {
         .init(id, name, .choice(options), 0...Double(options.count - 1), Double(index))
     }
 
+    /// A band of the cab's graphic EQ (drawn as a slider bank, not a knob).
+    public var isEQBand: Bool { id.hasPrefix("eq") }
+
     public var isContinuous: Bool {
         switch kind {
         case .toggle, .choice: return false
@@ -180,6 +183,15 @@ public enum ToneCatalog {
 
     private static func cabParameters(_ distance: Double, _ position: Double, _ room: Double) -> [ToneParameter] {
         [.knob("distance", "Mic distance", distance), .knob("position", "Mic position", position), .knob("room", "Room", room)]
+            + cabEQBands.indices.map { ToneParameter(eqID($0), eqLabel($0), .decibels, -12...12, 0) }
+    }
+
+    /// Centre frequencies of the cab's 12-band graphic EQ, in Hz.
+    public static let cabEQBands: [Double] = [63, 100, 160, 250, 400, 630, 1000, 1600, 2500, 4000, 6300, 10000]
+    public static func eqID(_ band: Int) -> String { "eq\(band)" }
+    public static func eqLabel(_ band: Int) -> String {
+        let f = cabEQBands[band]
+        return f >= 1000 ? (f.truncatingRemainder(dividingBy: 1000) == 0 ? "\(Int(f / 1000))k" : String(format: "%.1fk", f / 1000)) : "\(Int(f))"
     }
 
     static let cabs = [
@@ -200,18 +212,27 @@ public enum ToneCatalog {
                   parameters: cabParameters(2.5, 5, 1)),
     ]
 
-    private static func delayTime(_ division: Int) -> ToneParameter { .choice("time", "Time", delayDivisions, division) }
+    /// Delay controls, in the order the engine reads them: time, sync, division, feedback, mix,
+    /// the model's own control, ping-pong.
+    private static func delayParameters(ms: Double, division: Int, feedback: Double, mix: Double,
+                                        _ own: ToneParameter) -> [ToneParameter] {
+        [.init("ms", "Time", .milliseconds, 20...2000, ms),
+         .toggle("sync", "Tempo sync", false),
+         .choice("division", "Note value", delayDivisions, division),
+         .percent("feedback", "Feedback", feedback), .percent("mix", "Mix", mix), own,
+         .toggle("pingpong", "Ping-pong", false)]
+    }
 
     static let delays = [
         ToneModel(id: "digital", name: "Digital", short: "Clean, precise repeats",
-                  note: "Crisp repeats synced to the tempo.",
-                  parameters: [delayTime(1), .percent("feedback", "Feedback", 25), .percent("mix", "Mix", 20), .knob("tone", "Tone", 6)]),
+                  note: "Crisp, clear repeats. Turn on ping-pong to bounce them between left and right on a stereo output.",
+                  parameters: delayParameters(ms: 375, division: 1, feedback: 25, mix: 20, .knob("tone", "Tone", 6))),
         ToneModel(id: "tape", name: "Tape Echo", short: "Warm, wobbly, saturating",
                   note: "Tape echo with gentle wow and flutter. Repeats get darker and grittier as they fade.",
-                  parameters: [delayTime(2), .percent("feedback", "Feedback", 20), .percent("mix", "Mix", 15), .knob("wow", "Wow", 3)]),
+                  parameters: delayParameters(ms: 320, division: 2, feedback: 20, mix: 15, .knob("wow", "Wow", 3))),
         ToneModel(id: "analog", name: "Analog", short: "Dark, sits behind solos",
                   note: "Bucket-brigade style repeats that stay out of the way of a lead.",
-                  parameters: [delayTime(3), .percent("feedback", "Feedback", 35), .percent("mix", "Mix", 20), .knob("tone", "Tone", 4.5)]),
+                  parameters: delayParameters(ms: 450, division: 3, feedback: 35, mix: 20, .knob("tone", "Tone", 4.5))),
     ]
 
     static let reverbs = [
@@ -230,6 +251,14 @@ public enum ToneCatalog {
                   note: "Big hall for soaring solos.",
                   parameters: [.init("decay", "Decay", .seconds, 0.5...10, 3.4), .init("predelay", "Pre-delay", .milliseconds, 0...200, 30),
                                .percent("mix", "Mix", 18), .knob("tone", "Tone", 4.5)]),
+        ToneModel(id: "chamber", name: "Chamber", short: "Rich, roomy studio echo chamber",
+                  note: "A live echo chamber: more space than a room, warmer and denser than a hall.",
+                  parameters: [.init("decay", "Decay", .seconds, 0.4...6, 1.9), .init("predelay", "Pre-delay", .milliseconds, 0...150, 15),
+                               .percent("mix", "Mix", 20), .knob("tone", "Tone", 5)]),
+        ToneModel(id: "bloom", name: "Bloom", short: "Slow-swelling ambient wash",
+                  note: "A huge, shimmering space that swells up behind your notes. Bloom sets how slowly it builds.",
+                  parameters: [.init("decay", "Decay", .seconds, 1...20, 7), .knob("bloom", "Bloom", 6),
+                               .percent("mix", "Mix", 25), .knob("tone", "Tone", 5)]),
     ]
 
     static let output = [

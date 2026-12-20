@@ -12,6 +12,8 @@ public final class ToneChain: @unchecked Sendable {
         var enabled = false
         var model = 0
         var values = SIMD8<Float>(repeating: 0)
+        /// The cab's graphic EQ gains in dB (other blocks leave it at zero).
+        var eq = SIMD16<Float>(repeating: 0)
     }
 
     /// Plain stored fields (no arrays), so copying it on the audio thread never allocates.
@@ -65,6 +67,10 @@ public final class ToneChain: @unchecked Sendable {
     private let delay: DelayProcessor
     private let spring: SpringTank
     private let fdn: FDNReverb
+    /// The cab's 12-band graphic EQ; bands at 0 dB are skipped.
+    private var eqBands = [Biquad](repeating: Biquad(), count: ToneCatalog.cabEQBands.count)
+    private var eqActive = [Bool](repeating: false, count: ToneCatalog.cabEQBands.count)
+    private var eqAny = false
 
     private var inGain = Smoothed(1)
     private var outGain = Smoothed(1)
@@ -120,9 +126,19 @@ public final class ToneChain: @unchecked Sendable {
             let block = preset[kind]
             let model = ToneCatalog.model(kind, id: block.modelID)
             var values = SIMD8<Float>(repeating: 0)
-            for (i, param) in model.parameters.prefix(8).enumerated() { values[i] = Float(block.value(kind, param.id)) }
+            var eq = SIMD16<Float>(repeating: 0)
+            var slot = 0
+            for param in model.parameters {
+                let v = Float(block.value(kind, param.id))
+                if param.isEQBand, let band = Int(param.id.dropFirst(2)), band < 16 {
+                    eq[band] = v
+                } else if slot < 8 {
+                    values[slot] = v
+                    slot += 1
+                }
+            }
             p[kind] = BlockParams(enabled: kind.canBypass ? block.enabled : true,
-                                  model: ToneCatalog.modelIndex(kind, id: block.modelID), values: values)
+                                  model: ToneCatalog.modelIndex(kind, id: block.modelID), values: values, eq: eq)
         }
         // Cabinet IRs are designed here, off the audio thread.
         let c = p[.cab]
@@ -166,6 +182,18 @@ public final class ToneChain: @unchecked Sendable {
         let d = live[.drive]
         drive.configure(model: d.model, values: d.values)
         driveMix.target = d.enabled ? 1 : 0
+        let cabEQ = live[.cab].eq
+        eqAny = false
+        for (i, f) in ToneCatalog.cabEQBands.enumerated() {
+            let g = Double(cabEQ[i])
+            eqActive[i] = abs(g) > 0.05
+            if eqActive[i] {
+                eqAny = true
+                eqBands[i].set(.peak, freq: f, q: 1.6, gainDB: g, sampleRate: sampleRate)
+            } else {
+                eqBands[i].reset()
+            }
+        }
         let a = live[.amp]
         amp.configure(model: a.model, values: a.values)
         let dl = live[.delay]
@@ -232,19 +260,25 @@ public final class ToneChain: @unchecked Sendable {
         oversampler.down(high, count: n, into: mono)
         // Cabinet.
         cab.process(mono, mono, count: n)
+        if eqAny {
+            for i in 0..<n {
+                var x = mono[i]
+                for b in 0..<eqBands.count where eqActive[b] { x = eqBands[b].process(x) }
+                mono[i] = x
+            }
+        }
         // Delay, reverb, output.
         for i in 0..<n {
             let dry = mono[i]
-            let echo = delay.process(dry * delayIn.next())
-            var l = dry + echo
-            var r = l
+            var l = dry, r = dry
+            delay.process(dry * delayIn.next(), &l, &r)
             let sIn = springIn.next()
             if sIn > 0.0001 || springMix > 0 {
-                let wet = spring.process(l * sIn) * springMix * 1.6
+                let wet = spring.process(0.5 * (l + r) * sIn) * springMix * 1.6
                 l += wet; r += wet
             }
             let fIn = fdnIn.next()
-            fdn.process(l * fIn, &l, &r)
+            fdn.process(0.5 * (l + r) * fIn, &l, &r)
             let g = outGain.next()
             left[i] = safety(l * g)
             right[i] = safety(r * g)

@@ -105,7 +105,7 @@ final class ToneTests: XCTestCase {
 
     func testDelayTimingFollowsTempo() {
         let d = DelayProcessor(sampleRate: sr)
-        d.configure(model: 0, values: SIMD8<Float>(2, 0, 100, 10, 0, 0, 0, 0), tempo: 120)   // 1/4 at 120 = 0.5 s
+        d.configure(model: 0, values: SIMD8<Float>(375, 1, 2, 0, 100, 10, 0, 0), tempo: 120)   // synced 1/4 at 120 = 0.5 s
         var peakAt = 0
         var peak: Float = 0
         for i in 0..<Int(sr) {
@@ -116,8 +116,80 @@ final class ToneTests: XCTestCase {
         XCTAssertLessThan(abs(peakAt - 24000), 4)
     }
 
+    func testDelayTimeKnob() {
+        let d = DelayProcessor(sampleRate: sr)
+        d.configure(model: 0, values: SIMD8<Float>(250, 0, 2, 0, 100, 10, 0, 0), tempo: 120)   // free 250 ms
+        var peakAt = 0
+        var peak: Float = 0
+        for i in 0..<Int(sr) {
+            let y = d.process(i == 0 ? 1 : 0)
+            if abs(y) > peak { peak = abs(y); peakAt = i }
+        }
+        XCTAssertLessThan(abs(peakAt - 12000), 4)
+    }
+
+    func testPingPongAlternatesSides() {
+        let d = DelayProcessor(sampleRate: sr)
+        d.configure(model: 0, values: SIMD8<Float>(200, 0, 0, 50, 100, 10, 1, 0), tempo: 120)
+        let period = Int(sr * 0.2)
+        var energy = [(l: Float, r: Float)](repeating: (0, 0), count: 4)
+        for i in 0..<(period * 5) {
+            var l: Float = 0, r: Float = 0
+            d.process(i == 0 ? 1 : 0, &l, &r)
+            let k = (i + period / 2) / period - 1   // repeat number, 0 = first echo
+            if k >= 0 && k < 4 { energy[k].l += l * l; energy[k].r += r * r }
+        }
+        print("ping-pong repeats (L, R): \(energy)")
+        for k in 0..<4 {
+            if k % 2 == 0 { XCTAssertGreaterThan(energy[k].l, energy[k].r * 100) } else { XCTAssertGreaterThan(energy[k].r, energy[k].l * 100) }
+        }
+        // Each repeat is quieter than the last, as without ping-pong.
+        XCTAssertLessThan(energy[1].r, energy[0].l)
+        XCTAssertLessThan(energy[2].l, energy[1].r)
+    }
+
+    func testBloomSwellsMoreSlowlyThanHall() {
+        func peakTime(_ model: Int, _ values: SIMD8<Float>) -> Double {
+            let r = FDNReverb(sampleRate: sr)
+            r.configure(model: model, values: values)
+            var best = 0.0, at = 0
+            var block = 0.0
+            for i in 0..<Int(sr * 3) {
+                var l: Float = 0, rr: Float = 0
+                r.process(i < 64 ? 1 : 0, &l, &rr)
+                block += Double(l * l + rr * rr)
+                if i % 2400 == 2399 { if block > best { best = block; at = i }; block = 0 }
+            }
+            return Double(at) / sr
+        }
+        let hall = peakTime(3, SIMD8<Float>(7, 0, 100, 5, 0, 0, 0, 0))
+        let bloom = peakTime(5, SIMD8<Float>(7, 8, 100, 5, 0, 0, 0, 0))
+        print("energy peak: hall \(hall) s, bloom \(bloom) s")
+        XCTAssertGreaterThan(bloom, hall + 0.15)
+    }
+
+    func testCabEQBoostsItsBand() {
+        func level(_ gain: Double) -> Double {
+            var p = TonePreset.studioClean
+            for k in [ToneBlockKind.comp, .delay, .reverb] { p[k].enabled = false }
+            p[.input].setValue(.input, "gate", -96)
+            p[.cab].setValue(.cab, ToneCatalog.eqID(6), gain)   // 1 kHz
+            let chain = ToneChain(sampleRate: sr)
+            chain.update(p)
+            let n = Int(sr)
+            let x = (0..<n).map { Float(0.01 * sin(2 * Double.pi * 1000 * Double($0) / sr)) }
+            let out = chain.render(x).left
+            let tail = out[(n / 2)...]
+            return 10 * log10(tail.reduce(0) { $0 + Double($1 * $1) } / Double(tail.count))
+        }
+        let flat = level(0), boosted = level(9)
+        print("1 kHz through the chain: flat \(flat) dB, +9 dB band \(boosted) dB")
+        XCTAssertGreaterThan(boosted - flat, 6)
+        XCTAssertLessThan(boosted - flat, 11)
+    }
+
     func testReverbDecayMatchesSetting() {
-        for (model, decay) in [(1, 2.2), (3, 3.4)] {
+        for (model, decay) in [(1, 2.2), (3, 3.4), (4, 1.9)] {
             let r = FDNReverb(sampleRate: sr)
             r.configure(model: model, values: SIMD8<Float>(Float(decay), 0, 100, 5, 0, 0, 0, 0))
             var e: [Double] = []

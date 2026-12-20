@@ -99,6 +99,7 @@ final class ToneLibrary {
     func setModel(_ kind: ToneBlockKind, _ modelID: String) {
         current[kind].modelID = modelID
         if kind.canBypass { current[kind].enabled = true }
+        followTempo()
         changed()
     }
 
@@ -106,12 +107,25 @@ final class ToneLibrary {
 
     func setValue(_ kind: ToneBlockKind, _ parameter: String, _ v: Double) {
         current[kind].setValue(kind, parameter, v)
+        // Turning the Time knob takes the delay off tempo sync.
+        if kind == .delay && parameter == "ms" { current[kind].setValue(kind, "sync", 0) }
+        followTempo()
         changed()
     }
 
     func setTempo(_ bpm: Double) {
         current.tempo = min(max(bpm.rounded(), 40), 240)
+        followTempo()
         changed()
+    }
+
+    /// While the delay is synced, the Time knob shows the synced time.
+    private func followTempo() {
+        let block = current[.delay]
+        guard block.value(.delay, "sync") >= 0.5 else { return }
+        let beats = [0.5, 0.75, 1, 1.5, 2]
+        let i = min(max(Int(block.value(.delay, "division").rounded()), 0), beats.count - 1)
+        current[.delay].setValue(.delay, "ms", (60 / current.tempo * beats[i] * 1000).rounded())
     }
 
     // MARK: Private
