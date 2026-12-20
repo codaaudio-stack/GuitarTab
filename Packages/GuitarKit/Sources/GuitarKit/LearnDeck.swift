@@ -111,6 +111,8 @@ public final class ChordTargetTracker: @unchecked Sendable {
     /// Frames the chord must check out on in a row (≈ 23 ms each). Five rides out the brief
     /// moments where a string's overtone looks like an extra 7th.
     public var requiredFrames = 5
+    /// Frames (≈ 23 ms each) over which flickering chord tones are pooled; see `ChordMatcher.windowFrames`.
+    public var windowFrames = 16
     /// Ignore this long after a new target, so the previous chord ringing on can't count.
     public var holdoff = 0.3
 
@@ -130,10 +132,15 @@ public final class ChordTargetTracker: @unchecked Sendable {
 
     /// Starts listening for a chord (nil stops). Returns the new generation.
     @discardableResult
-    public func setTarget(_ chord: Chord?, lowestNote: Int) -> Int {
+    public func setTarget(_ chord: Chord?, shape: [Int] = [], lowestNote: Int) -> Int {
         lock.lock(); defer { lock.unlock() }
         self.lowestNote = lowestNote
-        matcher = chord.map { ChordMatcher(target: $0, lowestNote: lowestNote, requiredFrames: requiredFrames) }
+        matcher = chord.map {
+            var m = ChordMatcher(target: $0, lowestNote: lowestNote, requiredFrames: requiredFrames)
+            m.shape = shape
+            m.windowFrames = windowFrames
+            return m
+        }
         startTime = nil
         lastHeard = [:]
         lastProblem = nil
@@ -145,6 +152,12 @@ public final class ChordTargetTracker: @unchecked Sendable {
         fresh.missing = chord?.requiredPitchClasses ?? []
         state = fresh
         return state.generation
+    }
+
+    /// Sets the shape shown for the current target once it is known, without starting over.
+    public func setShape(_ shape: [Int]) {
+        lock.lock(); defer { lock.unlock() }
+        matcher?.shape = shape
     }
 
     public func read() -> State {
@@ -172,6 +185,10 @@ public final class ChordTargetTracker: @unchecked Sendable {
         // Remember chord tones heard over the last quarter second, so the display doesn't flicker.
         let present = ChordRecognizer.evidence(frame, tones: chord.pitchClasses, lowestNote: lowestNote)
         for pc in present.keys where chord.pitchClasses.contains(pc) { lastHeard[pc.value] = time }
+        if let check = matcher.lastCheck, !frame.notes.isEmpty {
+            // Chord tones the shape-aware check counts as played light up too.
+            for pc in chord.requiredPitchClasses where !check.missing.contains(pc) { lastHeard[pc.value] = time }
+        }
         state.heard = Set(lastHeard.filter { time - $0.value < 0.25 }.keys.map(PitchClass.init))
         if let check = matcher.lastCheck, !frame.notes.isEmpty {
             // Only show a problem that lasts a few frames, not the smear of a strum.

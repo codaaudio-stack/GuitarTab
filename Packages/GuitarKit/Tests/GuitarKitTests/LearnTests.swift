@@ -108,6 +108,55 @@ final class LearnTests: XCTestCase {
         XCTAssertLessThan(acceptedAt ?? 9, 2.5)
     }
 
+    func testShapeAwareCheckForgivesOvertonesNotWrongChords() {
+        // Gmaj9 in 3 0 0 0 0 2: the open A string's overtones (E4, C#6) must not count against it.
+        let shape = parseShape("3-0-0-0-0-2")
+        XCTAssertEqual(shape, [43, 45, 50, 55, 59, 66])
+        let gmaj9 = Chord(root: PitchClass(7), type: .named("maj9"))
+        func note(_ m: Int, _ s: Float) -> DetectedNote {
+            DetectedNote(midi: m, frequency: 440 * pow(2, Double(m - 69) / 12), strength: s, cents: 0)
+        }
+        let frame = PolyphonicFrame(notes: [note(43, 0.4), note(50, 0.6), note(55, 0.8), note(59, 1), note(64, 0.5),
+                                            note(66, 0.2), note(57, 0.15), note(85, 0.4)], level: 0.05, onset: 0)
+        XCTAssertTrue(ChordRecognizer.check(frame, against: gmaj9, shape: shape).isMatch)
+        XCTAssertFalse(ChordRecognizer.check(frame, against: gmaj9).isMatch)
+        // A real wrong note (F, not an overtone of any string) still fails.
+        var wrong = frame
+        wrong.notes.append(note(53, 0.7))
+        XCTAssertFalse(ChordRecognizer.check(wrong, against: gmaj9, shape: shape).isMatch)
+    }
+
+    /// Plays a shape and tracks a target in a (possibly different) shown shape.
+    func trackShape(played: String, target: Chord, shown: String) -> Bool {
+        let sr = 48000.0
+        let synth = GuitarSynth(sampleRate: sr)
+        let audio = synth.render(GuitarSynth.strum(midiNotes: parseShape(played), at: 0.5), duration: 1.8)
+        let analyzer = AudioAnalyzer(sampleRate: sr, lowestNote: 40)
+        analyzer.pitchEnabled = false
+        let tracker = ChordTargetTracker()
+        tracker.setTarget(target, shape: parseShape(shown), lowestNote: 40)
+        for e in analyzer.process(audio) { if case let .chord(f, t) = e { tracker.process(f, time: t) } }
+        return tracker.read().matched
+    }
+
+    func testShapeAwareTrackingOnDenseVoicings() {
+        let gmaj9 = Chord(root: PitchClass(7), type: .named("maj9"))
+        let am9 = Chord(root: PitchClass(9), type: .named("m9"))
+        let dmaj7 = Chord(root: PitchClass(2), type: .named("maj7"))
+        // The shapes the plain check missed in the synthetic test.
+        for shape in ["3-0-0-0-0-2", "3-0-0-2-0-2", "3-2-0-2-0-2", "3-2-4-2-3-2"] {
+            XCTAssertTrue(trackShape(played: shape, target: gmaj9, shown: shape), "Gmaj9 \(shape)")
+        }
+        for shape in ["5-7-5-5-5-7", "x-0-2-4-1-3", "x-0-5-5-0-3"] {
+            XCTAssertTrue(trackShape(played: shape, target: am9, shown: shape), "Am9 \(shape)")
+        }
+        // Wrong chords must still fail: G for Gmaj9, Am for Am9, D for Dmaj7.
+        XCTAssertFalse(trackShape(played: "3-2-0-0-0-3", target: gmaj9, shown: "3-0-0-0-0-2"))
+        XCTAssertFalse(trackShape(played: "3-2-0-0-3-3", target: gmaj9, shown: "3-2-0-2-0-2"))
+        XCTAssertFalse(trackShape(played: "5-7-7-5-5-5", target: am9, shown: "5-7-5-5-5-7"))
+        XCTAssertFalse(trackShape(played: "x-x-0-2-3-2", target: dmaj7, shown: "x-x-0-2-2-2"))
+    }
+
     func testParseChord() {
         XCTAssertEqual(parseChord("C#m7")?.symbol, "C#m7")
         XCTAssertEqual(parseChord("Dmaj7")?.type.id, "maj7")

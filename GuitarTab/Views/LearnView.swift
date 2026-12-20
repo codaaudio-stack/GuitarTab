@@ -8,17 +8,9 @@ struct LearnView: View {
     @Environment(AudioMonitor.self) private var audio
     @Environment(Favorites.self) private var favorites
 
-    @State private var deck = LearnDeck(level: 0.15)
-    @State private var chord: Chord?
-    @State private var voicing: Voicing?
-    @State private var generation = 0
-    /// The listening target's own generation, to tell its "matched" apart from an old one.
-    @State private var targetGeneration = -1
-    @State private var revealed = false
-    @State private var stats = LearnStats()
-    @State private var celebrating = false
-    /// The chord before this one, with the shape it was shown in.
-    @State private var previous: (chord: Chord, voicing: Voicing?)?
+    /// Kept outside the view, so leaving Learn and coming back resumes where you were.
+    @Environment(LearnSession.self) private var session
+    @State private var confirmFresh = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
@@ -43,11 +35,11 @@ struct LearnView: View {
                 MessagePanel(symbol: "exclamationmark.triangle", title: "Input unavailable", detail: message)
             default:
                 HStack(alignment: .top, spacing: 18) {
-                    ChordCard(chord: chord, voicing: voicing, previous: previous, state: audio.targetState,
-                              celebrating: celebrating, skip: skip, goBack: goBack)
+                    ChordCard(chord: session.chord, voicing: session.voicing, previous: session.previous, state: audio.targetState,
+                              celebrating: session.celebrating, skip: skip, goBack: goBack)
                         .frame(maxWidth: .infinity)
                         .frame(height: 250)
-                    LearnControls(stats: stats)
+                    LearnControls(stats: session.stats, personalBest: session.personalBest) { confirmFresh = true }
                         .frame(width: 360)
                         .frame(height: 250)
                 }
@@ -58,9 +50,9 @@ struct LearnView: View {
                     .glassPanel(cornerRadius: 22)
                     .overlay(
                         RoundedRectangle(cornerRadius: 22, style: .continuous)
-                            .strokeBorder(Theme.fifth, lineWidth: celebrating ? 3 : 0)
-                            .shadow(color: Theme.fifth.opacity(celebrating ? 0.6 : 0), radius: 12))
-                    .animation(.easeOut(duration: 0.25), value: celebrating)
+                            .strokeBorder(Theme.fifth, lineWidth: session.celebrating ? 3 : 0)
+                            .shadow(color: Theme.fifth.opacity(session.celebrating ? 0.6 : 0), radius: 12))
+                    .animation(.easeOut(duration: 0.25), value: session.celebrating)
             }
             Spacer(minLength: 0)
         }
@@ -68,19 +60,25 @@ struct LearnView: View {
         .padding(.bottom, 20)
         .onAppear {
             audio.acquire()
-            deck.level = settings.learnLevel
-            deck.style = settings.accidentalStyle
-            if chord == nil { advance() } else { targetGeneration = audio.setChordTarget(chord) }
+            session.deck.level = settings.learnLevel
+            session.deck.style = settings.accidentalStyle
+            if session.chord == nil { advance() } else { resume() }
         }
         .onDisappear {
             audio.setChordTarget(nil)
             audio.release()
         }
-        .onChange(of: settings.learnLevel) { _, level in deck.level = level }
+        .onChange(of: settings.learnLevel) { _, level in session.deck.level = level }
         .onChange(of: settings.tuningID) { _, _ in advance() }
         .onChange(of: audio.targetState.matched) { _, matched in
-            guard matched, audio.targetState.generation == targetGeneration, !celebrating else { return }
+            guard matched, audio.targetState.generation == session.targetGeneration, !session.celebrating else { return }
             succeeded(after: audio.targetState.secondsToMatch)
+        }
+        .alert("Start fresh?", isPresented: $confirmFresh) {
+            Button("Start fresh", role: .destructive) { startFresh() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This resets your streak, chords played and average time, and deals a new chord. Your personal best is kept.")
         }
         .onKeyPress(.rightArrow) { skip(); return .handled }
         .onKeyPress(.leftArrow) { goBack(); return .handled }
@@ -89,8 +87,8 @@ struct LearnView: View {
     }
 
     @ViewBuilder private var shape: some View {
-        if let chord, let voicing {
-            if settings.learnShowShape || revealed {
+        if let chord = session.chord, let voicing = session.voicing {
+            if settings.learnShowShape || session.revealed {
                 HStack(spacing: 18) {
                         FretboardView(
                             tuning: settings.tuning,
@@ -113,7 +111,7 @@ struct LearnView: View {
                     Text("Shape hidden. Play it from memory.")
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(Theme.textPrimary)
-                    Button("Show this shape") { withAnimation { revealed = true } }
+                    Button("Show this shape") { withAnimation { session.revealed = true } }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -125,61 +123,112 @@ struct LearnView: View {
     // MARK: Flow
 
     private func advance() {
-        deck.level = settings.learnLevel
-        deck.style = settings.accidentalStyle
-        let next = deck.next(after: chord)
-        if let chord { previous = (chord, voicing) }
+        session.deck.level = settings.learnLevel
+        session.deck.style = settings.accidentalStyle
+        let next = session.deck.next(after: session.chord)
+        if let chord = session.chord { session.previous = (chord, session.voicing) }
         show(next, voicing: nil)
     }
 
     /// Back to the chord before; the one on screen becomes the "previous" one.
     private func goBack() {
-        guard let back = previous else { return }
-        previous = chord.map { ($0, voicing) }
-        stats.streak = 0
+        guard let back = session.previous else { return }
+        session.previous = session.chord.map { ($0, session.voicing) }
+        session.stats.streak = 0
         show(back.chord, voicing: back.voicing)
     }
 
     private func show(_ next: Chord, voicing shape: Voicing?) {
-        celebrating = false
-        revealed = false
-        generation += 1
-        let mine = generation
-        chord = next
-        voicing = shape
-        targetGeneration = audio.setChordTarget(next)
+        session.celebrating = false
+        session.revealed = false
+        session.generation += 1
+        let mine = session.generation
+        session.chord = next
+        session.voicing = shape
+        session.targetGeneration = audio.setChordTarget(next)
         if shape != nil { return }
         let tuning = settings.tuning
         Task {
             let found = await Task.detached(priority: .userInitiated) {
                 VoicingGenerator.voicings(for: next, tuning: tuning)
             }.value
-            guard mine == generation else { return }
+            guard mine == session.generation else { return }
             // Some chords have no playable shape in a tuning; pick another.
-            guard !found.isEmpty else { chord = nil; advance(); return }
-            let index = deck.voicingIndex(count: found.count)
-            withAnimation(.spring(response: 0.4, dampingFraction: 0.85)) { voicing = found[index] }
+            guard !found.isEmpty else { session.chord = nil; advance(); return }
+            let index = session.deck.voicingIndex(count: found.count)
+            withAnimation(.spring(response: 0.4, dampingFraction: 0.85)) { session.voicing = found[index] }
         }
     }
 
+    /// Back on the Learn page: the same chord, listening again.
+    private func resume() {
+        guard let chord = session.chord else { return }
+        session.celebrating = false
+        session.targetGeneration = audio.setChordTarget(chord)
+        if let voicing = session.voicing { audio.setChordShape(voicing) }
+    }
+
+    /// Clears this session's counts and deals a new chord. The personal best stays.
+    private func startFresh() {
+        session.stats = LearnStats()
+        session.previous = nil
+        session.chord = nil
+        advance()
+    }
+
     private func skip() {
-        stats.skipped += 1
-        stats.streak = 0
+        session.stats.skipped += 1
+        session.stats.streak = 0
         advance()
     }
 
     private func succeeded(after seconds: Double?) {
-        stats.played += 1
-        stats.streak += 1
-        stats.best = max(stats.best, stats.streak)
-        if let seconds { stats.times.append(seconds) }
-        celebrating = true
-        let mine = generation
+        session.stats.played += 1
+        session.stats.streak += 1
+        session.stats.best = max(session.stats.best, session.stats.streak)
+        session.recordStreak()
+        if let seconds { session.stats.times.append(seconds) }
+        session.celebrating = true
+        let mine = session.generation
         Task {
             try? await Task.sleep(for: .milliseconds(1100))
-            guard mine == generation else { return }
+            guard mine == session.generation else { return }
             advance()
         }
+    }
+}
+
+/// Everything about the Learn session that should survive leaving the page: the chord on
+/// screen, the deck, the counts and the personal best (saved between launches).
+@MainActor
+@Observable
+final class LearnSession {
+    var deck = LearnDeck(level: 0.15)
+    var chord: Chord?
+    var voicing: Voicing?
+    var generation = 0
+    /// The listening target's own generation, to tell its "matched" apart from an old one.
+    var targetGeneration = -1
+    var revealed = false
+    var stats = LearnStats()
+    var celebrating = false
+    /// The chord before this one, with the shape it was shown in.
+    var previous: (chord: Chord, voicing: Voicing?)?
+    /// Longest streak ever.
+    private(set) var personalBest: Int
+
+    @ObservationIgnored private let defaults: UserDefaults
+    private static let bestKey = "learnPersonalBest"
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        personalBest = defaults.integer(forKey: Self.bestKey)
+    }
+
+    func recordStreak() {
+        guard stats.streak > personalBest else { return }
+        personalBest = stats.streak
+        defaults.set(personalBest, forKey: Self.bestKey)
     }
 }
 
@@ -349,6 +398,8 @@ struct NoteChip: View {
 private struct LearnControls: View {
     @Environment(AppSettings.self) private var settings
     let stats: LearnStats
+    let personalBest: Int
+    let startFresh: () -> Void
 
     private var mixLabel: String {
         switch settings.learnLevel {
@@ -379,10 +430,16 @@ private struct LearnControls: View {
                 .help("Turn off to test yourself on the chord name alone")
             Divider()
             HStack(spacing: 0) {
-                StatTile(value: "\(stats.streak)", label: "Streak", accent: stats.streak >= 5)
-                StatTile(value: "\(stats.best)", label: "Best")
+                StatTile(value: "\(stats.streak)", label: "Streak", accent: stats.streak >= 5,
+                         note: personalBest > 0 ? "Best \(personalBest)" : nil)
                 StatTile(value: "\(stats.played)", label: "Played")
                 StatTile(value: stats.averageTime.map { String(format: "%.1fs", $0) } ?? "–", label: "Avg time")
+            }
+            HStack {
+                Spacer()
+                Button("Start fresh", systemImage: "arrow.counterclockwise", action: startFresh)
+                    .controlSize(.small)
+                    .help("Reset this session's streak and counts and deal a new chord")
             }
             Spacer(minLength: 0)
         }
@@ -395,6 +452,8 @@ private struct StatTile: View {
     let value: String
     let label: String
     var accent = false
+    /// A line under the label, in green (the personal best).
+    var note: String? = nil
 
     var body: some View {
         VStack(spacing: 2) {
@@ -406,6 +465,12 @@ private struct StatTile: View {
                 .font(.system(size: 9.5, weight: .bold))
                 .tracking(0.5)
                 .foregroundStyle(Theme.textTertiary)
+            if let note {
+                Text(note)
+                    .font(.system(size: 11, weight: .bold).monospacedDigit())
+                    .foregroundStyle(Theme.fifth)
+                    .help("Your longest streak ever")
+            }
         }
         .frame(maxWidth: .infinity)
     }

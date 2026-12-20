@@ -95,6 +95,41 @@ public enum ChordRecognizer {
         return ChordCheck(missing: missing, extra: extra, bassMatches: bassMatches)
     }
 
+    /// Checks a frame against a chord played in a known shape (the MIDI notes of the strings
+    /// the player was shown). Stricter than it is kind:
+    /// - The only notes excused as "not wrong" are the 3rd to 10th overtones of the strings in
+    ///   the shape (an open A string really does ring an E and a C♯ above it).
+    /// - Every chord tone must still be heard: on its own string (or that string's octave
+    ///   overtones), or as a note that isn't just another string's overtone.
+    public static func check(_ frame: PolyphonicFrame, against chord: Chord, shape: [Int], lowestNote: Int = 40) -> ChordCheck {
+        var result = check(frame, against: chord, lowestNote: lowestNote)
+        guard !shape.isEmpty else { return result }
+        let overtones = Set(shape.flatMap { n in shapeOvertones.map { n + $0 } })
+        result.extra = result.extra.filter { pc in
+            frame.notes.contains { $0.pitchClass == pc && $0.strength >= wrongNote && !overtones.contains($0.midi) }
+        }
+        result.missing = chord.requiredPitchClasses.filter { pc in
+            let strings = shape.filter { PitchClass($0) == pc }
+            let heard = frame.notes.contains { n in
+                guard n.pitchClass == pc else { return false }
+                // Its own string, or that string's octave when no other string's overtone lands there.
+                let ownString = strings.contains { n.midi == $0 || (n.midi == $0 + 12 && !overtones.contains(n.midi)) }
+                return ownString || (n.strength >= presence && !overtones.contains(n.midi)) || n.strength >= clearNote
+            }
+            return !heard
+        }
+        // Keep the plain check's allowance for a fifth buried under the root's own 12th.
+        let fifth = chord.root.pitchClass + 7
+        if result.missing.contains(fifth), !result.missing.contains(chord.root.pitchClass),
+           chord.type.intervals.contains(where: { $0.semitones % 12 == 7 }) {
+            result.missing.remove(fifth)
+        }
+        return result
+    }
+
+    /// Semitones from a string to its 3rd, 5th, 6th, 7th, 9th and 10th overtones.
+    static let shapeOvertones = [19, 28, 31, 34, 38, 40]
+
     /// Names what was heard, best first. Inversions and slash basses are included. Each
     /// candidate is judged the way `check` judges a target, so a string's overtones don't
     /// turn a plain chord into a 9th or 11th.
@@ -140,9 +175,21 @@ public struct ChordMatcher: Sendable {
     public var target: Chord
     public var lowestNote: Int
     public var requiredFrames: Int
+    /// MIDI notes of the shape shown, when known; makes the check shape-aware.
+    public var shape: [Int] = []
     public private(set) var streak = 0
     public private(set) var lastCheck: ChordCheck?
     private var previousLevel: Float = 0
+    /// When above 0, also accept a chord whose tones are each heard often enough over this
+    /// many recent frames, even if never all in the same frame. Quiet inner strings of a big
+    /// chord (the 9th of a maj9, say) flicker in and out of detection; over a third of a
+    /// second they still show up clearly, while a wrong chord's notes never do.
+    public var windowFrames = 0
+    private var recent: [ChordCheck] = []
+    /// Share of the window each required tone must be heard in.
+    public static let windowPresence = 0.3
+    /// Most of the window a wrong note may show up in.
+    public static let windowWrong = 0.2
 
     public init(target: Chord, lowestNote: Int = 40, requiredFrames: Int = 2) {
         self.target = target
@@ -152,18 +199,40 @@ public struct ChordMatcher: Sendable {
 
     /// Feeds one frame; returns true once the chord has been heard long enough.
     public mutating func process(_ frame: PolyphonicFrame) -> Bool {
-        let check = ChordRecognizer.check(frame, against: target, lowestNote: lowestNote)
+        let check = shape.isEmpty
+            ? ChordRecognizer.check(frame, against: target, lowestNote: lowestNote)
+            : ChordRecognizer.check(frame, against: target, shape: shape, lowestNote: lowestNote)
         lastCheck = check
         // While the level is still climbing, strings are still being added (a slow strum or
         // an upstroke that hasn't reached the bass yet), so the chord isn't complete.
         let settled = frame.level <= previousLevel * 1.12
         previousLevel = frame.level
         streak = check.isMatch && settled ? streak + 1 : 0
-        return streak >= requiredFrames
+        if streak >= requiredFrames { return true }
+        return windowMatch(check, sounding: !frame.notes.isEmpty)
+    }
+
+    private mutating func windowMatch(_ check: ChordCheck, sounding: Bool) -> Bool {
+        guard windowFrames > 0 else { return false }
+        guard sounding else { recent.removeAll(); return false }
+        recent.append(check)
+        if recent.count > windowFrames { recent.removeFirst(recent.count - windowFrames) }
+        guard recent.count == windowFrames else { return false }
+        let n = Double(windowFrames)
+        for pc in target.requiredPitchClasses {
+            let heard = recent.filter { !$0.missing.contains(pc) }.count
+            if Double(heard) / n < Self.windowPresence { return false }
+        }
+        var wrong: [PitchClass: Int] = [:]
+        for c in recent { for pc in c.extra { wrong[pc, default: 0] += 1 } }
+        if wrong.values.contains(where: { Double($0) / n > Self.windowWrong }) { return false }
+        let badBass = recent.filter { !$0.bassMatches }.count
+        return Double(badBass) / n <= 0.3
     }
 
     public mutating func reset(target: Chord? = nil) {
         if let target { self.target = target }
+        recent.removeAll()
         streak = 0
         lastCheck = nil
         previousLevel = 0
