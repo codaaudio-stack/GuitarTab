@@ -21,12 +21,13 @@ final class ToneLibrary {
         self.audio = audio
         self.defaults = defaults
         let decoder = JSONDecoder()
-        userPresets = (defaults.data(forKey: Keys.user)).flatMap { try? decoder.decode([TonePreset].self, from: $0) } ?? []
+        let user = (defaults.data(forKey: Keys.user)).flatMap { try? decoder.decode([TonePreset].self, from: $0) } ?? []
         let id = defaults.string(forKey: Keys.selected).flatMap(UUID.init(uuidString:)) ?? TonePreset.studioClean.id
-        selectedID = id
-        let saved = TonePreset.factory.first { $0.id == id } ?? userPresets.first { $0.id == id } ?? .studioClean
-        current = (defaults.data(forKey: Keys.current)).flatMap { try? decoder.decode(TonePreset.self, from: $0) }
-            .flatMap { $0.id == saved.id ? $0 : nil } ?? saved
+        let saved = TonePreset.factory.first { $0.id == id } ?? user.first { $0.id == id } ?? .studioClean
+        let edited = (defaults.data(forKey: Keys.current)).flatMap { try? decoder.decode(TonePreset.self, from: $0) }
+        userPresets = user
+        selectedID = saved.id
+        current = (edited?.id == saved.id ? edited : nil) ?? saved
         audio.toneChanged(current)
     }
 
