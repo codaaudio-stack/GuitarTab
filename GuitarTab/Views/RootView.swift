@@ -284,7 +284,10 @@ struct TopToolbar: ViewModifier {
                 ToolbarItem(placement: .navigation) { picker }
                     .sharedBackgroundVisibility(.hidden)
                 if showPills {
-                    ToolbarItem(placement: .primaryAction) { ToolbarStatus() }
+                    // .primaryAction sits at the leading side on macOS, next to the switch;
+                    // automatic items after a flexible spacer go to the trailing edge.
+                    ToolbarSpacer(.flexible)
+                    ToolbarItem(placement: .automatic) { ToolbarStatus() }
                         .sharedBackgroundVisibility(.hidden)
                 }
             }
@@ -292,7 +295,7 @@ struct TopToolbar: ViewModifier {
             content.toolbar {
                 ToolbarItem(placement: .navigation) { picker }
                 if showPills {
-                    ToolbarItem(placement: .primaryAction) { ToolbarStatus() }
+                    ToolbarItem(placement: .automatic) { ToolbarStatus() }
                 }
             }
         }
