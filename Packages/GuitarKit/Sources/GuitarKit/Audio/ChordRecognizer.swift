@@ -15,11 +15,11 @@ public struct ChordCheck: Sendable, Equatable {
     /// Shape check only: notes outside the chord heard even faintly, on a pitch no string of
     /// the shape explains. One frame proves nothing; ringing through most of a strum does.
     public var faintExtra: Set<PitchClass> = []
-    /// Shape check only: faint notes outside the chord that only an overtone of the shape
+    /// Shape check only: clear notes outside the chord that only an overtone of the shape
     /// explains, with the strings that could make them. They count as wrong when none of those
     /// strings is actually heard (an F♯4 is a B2's 12th only if there is a B2).
     public var overtoneOnly: [PitchClass: Set<Int>] = [:]
-    /// Shape check only: the shape's strings heard on their own pitch or an octave up.
+    /// Shape check only: the shape's strings heard on their own pitch.
     public var stringsHeard: Set<Int> = []
 
     public var isMatch: Bool { missing.isEmpty && extra.isEmpty && bassMatches }
@@ -135,17 +135,20 @@ public enum ChordRecognizer {
             n.strength >= presence && !tones.contains(n.pitchClass) && !overtones.contains(n.midi)
                 && !shape.contains { n.midi == $0 + 12 || n.midi == $0 + 24 || abs(n.midi - $0) == 1 }
         }.map(\.pitchClass))
-        for n in frame.notes where n.strength >= presence && !tones.contains(n.pitchClass) && overtones.contains(n.midi)
+        for n in frame.notes where n.strength >= wrongNote && !tones.contains(n.pitchClass) && overtones.contains(n.midi)
             && !shape.contains(where: { n.midi == $0 + 12 || n.midi == $0 + 24 || abs(n.midi - $0) == 1 }) {
             let sources = Set(shape.filter { s in shapeOvertones.contains(n.midi - s) })
             result.overtoneOnly[n.pitchClass, default: []].formUnion(sources)
         }
         let sounding = Set(frame.notes.filter { $0.strength >= presence }.map(\.midi))
-        result.stringsHeard = Set(shape.filter { sounding.contains($0) || sounding.contains($0 + 12) })
+        // Its own pitch only: B3 ringing doesn't prove there's a B2 making an F♯4.
+        result.stringsHeard = Set(shape.filter { sounding.contains($0) })
         // A semitone off a shape note is the detector smearing between neighbours, not a string.
-        // A chord tone on the low strings (an open low E left ringing under an A) is harmless.
+        // A chord tone below the whole shape (an open low E left ringing under an A) is harmless;
+        // one in among the shape's strings is a string played wrong.
+        let bottom = shape.min() ?? 0
         result.strayLowNote = frame.notes.contains { n in
-            n.strength >= presence && n.midi < lowestNote + 12 && !tones.contains(n.pitchClass)
+            n.strength >= presence && n.midi < lowestNote + 12 && !(n.midi < bottom && tones.contains(n.pitchClass))
                 && !shape.contains { abs($0 - n.midi) <= 1 }
         }
         // Keep the plain check's allowance for a fifth buried under the root's own 12th.
