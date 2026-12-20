@@ -103,6 +103,15 @@ final class ToneLibrary {
         changed()
     }
 
+    /// Puts an IR from the library in cab slot 0 or 1 (nil empties it).
+    func setIR(_ slot: Int, _ id: UUID?) {
+        current.setIR(slot, id)
+        changed()
+    }
+
+    /// Rebuilds the sound, for example once the IR files have loaded.
+    func refresh() { audio.toneChanged(current) }
+
     func value(_ kind: ToneBlockKind, _ parameter: String) -> Double { current[kind].value(kind, parameter) }
 
     func setValue(_ kind: ToneBlockKind, _ parameter: String, _ v: Double) {

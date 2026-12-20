@@ -210,7 +210,15 @@ public enum ToneCatalog {
         ToneModel(id: "412rect", name: "4×12 Oversize Rectifier", short: "Deep, big low end",
                   note: "Oversized closed-back 4×12 with 30 W British speakers: the rectifier-style pairing.",
                   parameters: cabParameters(2.5, 5, 1)),
+        ToneModel(id: irLoaderID, name: "Your IRs", short: "Two IR slots, blended",
+                  note: "Load your own cab impulse responses (WAV or AIFF). Both slots play together, each at its own level; set one to the bottom to hear the other alone. The EQ works on the result.",
+                  parameters: [ToneParameter("levelA", "Slot 1 level", .decibels, -30...6, 0),
+                               ToneParameter("levelB", "Slot 2 level", .decibels, -30...6, 0)]
+                      + cabEQBands.indices.map { ToneParameter(eqID($0), eqLabel($0), .decibels, -12...12, 0) }),
     ]
+
+    /// The cab model that plays the player's own impulse responses.
+    public static let irLoaderID = "irloader"
 
     /// Delay controls, in the order the engine reads them: time, sync, division, feedback, mix,
     /// the model's own control, ping-pong.
@@ -301,11 +309,27 @@ public struct TonePreset: Codable, Equatable, Sendable, Identifiable {
     public var isFactory: Bool
     public var tempo: Double
     public var blocks: [ToneBlockKind: ToneBlock]
+    /// The impulse responses in the cab's two IR slots (ids in the app's IR library).
+    public var irSlots: [UUID?]?
 
     public init(id: UUID = UUID(), name: String, summary: String = "", detail: String = "", isFactory: Bool = false,
                 tempo: Double = 120, blocks: [ToneBlockKind: ToneBlock]) {
         self.id = id; self.name = name; self.summary = summary; self.detail = detail
         self.isFactory = isFactory; self.tempo = tempo; self.blocks = blocks
+    }
+
+    /// The IR in cab slot 0 or 1.
+    public func ir(_ slot: Int) -> UUID? {
+        guard let slots = irSlots, slots.indices.contains(slot) else { return nil }
+        return slots[slot]
+    }
+
+    public mutating func setIR(_ slot: Int, _ id: UUID?) {
+        var slots = irSlots ?? [nil, nil]
+        while slots.count < 2 { slots.append(nil) }
+        guard slots.indices.contains(slot) else { return }
+        slots[slot] = id
+        irSlots = slots
     }
 
     public subscript(kind: ToneBlockKind) -> ToneBlock {

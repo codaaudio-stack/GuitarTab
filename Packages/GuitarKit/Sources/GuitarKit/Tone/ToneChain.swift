@@ -57,13 +57,14 @@ public final class ToneChain: @unchecked Sendable {
     private var pendingVersion = 0
     private var liveVersion = -1
     private var live = Params()
-    private var lastCab: (model: Int, values: SIMD8<Float>)?
+    private var lastCab: (model: Int, values: SIMD8<Float>, irs: [UUID?], store: Int)?
 
     private let comp: Compressor
     private let drive: DrivePedal
     private let amp: AmpProcessor
     private let oversampler = Oversampler()
-    private let cab = Convolver(maxLength: 4096)
+    /// Room for about half a second of a loaded IR at 48 kHz; built-in cabs use far less.
+    private let cab = Convolver(maxLength: 24576)
     private let delay: DelayProcessor
     private let spring: SpringTank
     private let fdn: FDNReverb
@@ -140,13 +141,22 @@ public final class ToneChain: @unchecked Sendable {
             p[kind] = BlockParams(enabled: kind.canBypass ? block.enabled : true,
                                   model: ToneCatalog.modelIndex(kind, id: block.modelID), values: values, eq: eq)
         }
-        // Cabinet IRs are designed here, off the audio thread.
+        // Cabinet IRs are designed (or blended from the player's files) here, off the audio thread.
         let c = p[.cab]
-        if lastCab == nil || lastCab!.model != c.model || lastCab!.values != c.values {
-            lastCab = (c.model, c.values)
-            cab.setImpulseResponse(CabinetDesigner.impulseResponse(model: c.model, distance: Double(c.values[0]),
-                                                                   position: Double(c.values[1]), room: Double(c.values[2]),
-                                                                   sampleRate: sampleRate))
+        let irs = [preset.ir(0), preset.ir(1)]
+        let store = ImpulseStore.shared.currentVersion
+        if lastCab == nil || lastCab!.model != c.model || lastCab!.values != c.values || lastCab!.irs != irs || lastCab!.store != store {
+            lastCab = (c.model, c.values, irs, store)
+            if preset[.cab].modelID == ToneCatalog.irLoaderID {
+                // Levels are the model's first two values; an empty loader passes the amp through.
+                let blended = ImpulseStore.shared.blend([(irs[0], Double(c.values[0])), (irs[1], Double(c.values[1]))],
+                                                        sampleRate: sampleRate, maxLength: cab.maxLength)
+                cab.setImpulseResponse(blended ?? [0.5])
+            } else {
+                cab.setImpulseResponse(CabinetDesigner.impulseResponse(model: c.model, distance: Double(c.values[0]),
+                                                                       position: Double(c.values[1]), room: Double(c.values[2]),
+                                                                       sampleRate: sampleRate))
+            }
         }
         lock.lock()
         pending = p

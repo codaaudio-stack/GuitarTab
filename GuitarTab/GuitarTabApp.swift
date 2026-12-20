@@ -9,13 +9,18 @@ struct GuitarTabApp: App {
     @State private var tones: ToneLibrary
     @State private var favorites = Favorites()
     @State private var learn = LearnSession()
+    @State private var impulses: IRLibrary
 
     init() {
         let settings = AppSettings()
         _settings = State(initialValue: settings)
         let audio = AudioMonitor(settings: settings)
         _audio = State(initialValue: audio)
-        _tones = State(initialValue: ToneLibrary(audio: audio))
+        let tones = ToneLibrary(audio: audio)
+        _tones = State(initialValue: tones)
+        let impulses = IRLibrary()
+        impulses.onLoaded = { tones.refresh() }
+        _impulses = State(initialValue: impulses)
         LayoutSnapshots.runIfRequested()
     }
 
@@ -32,6 +37,7 @@ struct GuitarTabApp: App {
                 .environment(tones)
                 .environment(favorites)
                 .environment(learn)
+                .environment(impulses)
                 .onChange(of: listeningSettings) { audio.settingsChanged() }
                 .frame(minWidth: 1320, minHeight: 880)
                 .onChange(of: settings.appearance, initial: true) { _, mode in

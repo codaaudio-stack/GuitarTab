@@ -188,6 +188,48 @@ final class ToneTests: XCTestCase {
         XCTAssertLessThan(boosted - flat, 11)
     }
 
+    func testIRSlotsBlendAndTakeTheEQ() {
+        // Two made-up IRs at 44.1 kHz: a bright click and a dark, decaying one.
+        let a = UUID(), b = UUID()
+        ImpulseStore.shared.set(a, .init(samples: [1] + [Float](repeating: 0, count: 99), sampleRate: 44100))
+        ImpulseStore.shared.set(b, .init(samples: (0..<2000).map { Float(exp(-Double($0) / 300)) * 0.1 }, sampleRate: 44100))
+        let r = ImpulseStore.resample([1, 0, 0, 0], from: 44100, to: 48000)
+        XCTAssertEqual(r.count, 4)
+        func level(_ slots: [UUID?], levelB: Double = 0, eq: Double = 0) -> Double {
+            var p = TonePreset.studioClean
+            for k in [ToneBlockKind.comp, .delay, .reverb] { p[k].enabled = false }
+            p[.input].setValue(.input, "gate", -96)
+            p[.cab].modelID = ToneCatalog.irLoaderID
+            p[.cab].setValue(.cab, "levelB", levelB)
+            p[.cab].setValue(.cab, ToneCatalog.eqID(ToneCatalog.cabEQBands.firstIndex(of: 1000)!), eq)
+            for (i, id) in slots.enumerated() { p.setIR(i, id) }
+            let chain = ToneChain(sampleRate: sr)
+            chain.update(p)
+            let n = Int(sr)
+            let x = (0..<n).map { Float(0.01 * sin(2 * Double.pi * 1000 * Double($0) / sr)) }
+            let out = chain.render(x).left
+            let tail = out[(n / 2)...]
+            return 10 * log10(tail.reduce(0) { $0 + Double($1 * $1) } / Double(tail.count) + 1e-30)
+        }
+        let empty = level([]), one = level([a]), both = level([a, b]), bQuiet = level([a, b], levelB: -30), boosted = level([a], eq: 9)
+        print("IR slots at 1 kHz: empty \(empty), slot 1 \(one), both \(both), slot 2 at -30 \(bQuiet), slot 1 +9 EQ \(boosted)")
+        XCTAssertGreaterThan(one, -80)
+        XCTAssertNotEqual(both, one, accuracy: 0.5)
+        XCTAssertEqual(bQuiet, one, accuracy: 1.5)
+        XCTAssertGreaterThan(boosted - one, 6)
+    }
+
+    func testTonePresetWithoutIRSlotsStillDecodes() throws {
+        var p = TonePreset.studioClean
+        p.setIR(1, UUID())
+        let data = try JSONEncoder().encode(p)
+        XCTAssertEqual(try JSONDecoder().decode(TonePreset.self, from: data), p)
+        var old = try JSONSerialization.jsonObject(with: try JSONEncoder().encode(TonePreset.studioClean)) as! [String: Any]
+        old.removeValue(forKey: "irSlots")
+        let decoded = try JSONDecoder().decode(TonePreset.self, from: JSONSerialization.data(withJSONObject: old))
+        XCTAssertNil(decoded.ir(0))
+    }
+
     func testReverbDecayMatchesSetting() {
         for (model, decay) in [(1, 2.2), (3, 3.4), (4, 1.9)] {
             let r = FDNReverb(sampleRate: sr)

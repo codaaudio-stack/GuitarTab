@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 import GuitarKit
 
 /// The Sound Builder: presets on the left, the listen-back output at the top, the signal chain,
@@ -346,12 +347,101 @@ private struct BlockEditor: View {
                 .foregroundStyle(Theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
 
+            if kind == .cab && model.id == ToneCatalog.irLoaderID {
+                IRSlotsView()
+            }
+
             ParameterRow(kind: kind, model: model, knobSize: 64)
                 .opacity(block.enabled || !kind.canBypass ? 1 : 0.45)
         }
         .padding(18)
         .glassPanel()
         .animation(.easeOut(duration: 0.15), value: model.id)
+    }
+}
+
+/// The cab's two IR slots: pick from your loaded IRs, load a new file, or empty the slot.
+/// What's in each slot is saved with the preset.
+private struct IRSlotsView: View {
+    @Environment(ToneLibrary.self) private var library
+    @Environment(IRLibrary.self) private var impulses
+    @State private var importingSlot: Int?
+    @State private var errorMessage: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(0..<2, id: \.self) { slot in row(slot) }
+            if let errorMessage {
+                Label(errorMessage, systemImage: "exclamationmark.triangle.fill")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(Theme.second)
+            }
+        }
+        .fileImporter(isPresented: Binding(get: { importingSlot != nil }, set: { if !$0 { importingSlot = nil } }),
+                      allowedContentTypes: [.wav, .aiff, .audio]) { result in
+            guard let slot = importingSlot else { return }
+            importingSlot = nil
+            switch result {
+            case let .success(url):
+                Task {
+                    do {
+                        let id = try await impulses.importFile(url)
+                        library.setIR(slot, id)
+                        errorMessage = nil
+                    } catch {
+                        errorMessage = "Couldn't load \(url.lastPathComponent): \(error.localizedDescription)"
+                    }
+                }
+            case let .failure(error):
+                errorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    private func row(_ slot: Int) -> some View {
+        let item = impulses.item(library.current.ir(slot))
+        return HStack(spacing: 10) {
+            Text("Slot \(slot + 1)")
+                .font(.system(size: 11, weight: .bold))
+                .foregroundStyle(Theme.textSecondary)
+                .frame(width: 44, alignment: .leading)
+            Image(systemName: item == nil ? "waveform.slash" : "waveform")
+                .foregroundStyle(item == nil ? Theme.textTertiary : Theme.accent)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(item?.name ?? (library.current.ir(slot) == nil ? "Empty" : "Missing IR file"))
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(item == nil ? Theme.textTertiary : Theme.textPrimary)
+                    .lineLimit(1)
+                if let item {
+                    Text(String(format: "%.0f ms · %.1f kHz", item.seconds * 1000, item.sampleRate / 1000))
+                        .font(.system(size: 10.5).monospacedDigit())
+                        .foregroundStyle(Theme.textTertiary)
+                }
+            }
+            Spacer(minLength: 8)
+            Menu {
+                Button("Load IR file…") { importingSlot = slot }
+                if !impulses.items.isEmpty {
+                    Section("Your IRs") {
+                        ForEach(impulses.items) { ir in
+                            Button(ir.name) { library.setIR(slot, ir.id) }
+                        }
+                    }
+                }
+                if item != nil {
+                    Divider()
+                    Button("Empty this slot") { library.setIR(slot, nil) }
+                }
+            } label: {
+                Text(item == nil ? "Load…" : "Change…")
+            }
+            .menuStyle(.button)
+            .fixedSize()
+        }
+        .padding(.horizontal, 12)
+        .frame(height: 44)
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.control))
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.panelStroke))
     }
 }
 
