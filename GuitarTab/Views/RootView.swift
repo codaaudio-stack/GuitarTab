@@ -81,17 +81,20 @@ struct PracticeView: View {
 
     var body: some View {
         NavigationSplitView {
-            List(AppSection.allCases, selection: $section) { item in
-                Label {
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(item.title).font(.system(size: 13, weight: .semibold))
-                        Text(item.subtitle).font(.system(size: 10.5)).foregroundStyle(.secondary)
+            List(selection: $section) {
+                ForEach(AppSection.allCases) { item in
+                    Label {
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(item.title).font(.system(size: 13, weight: .semibold))
+                            Text(item.subtitle).font(.system(size: 10.5)).foregroundStyle(.secondary)
+                        }
+                    } icon: {
+                        Image(systemName: item.symbol)
                     }
-                } icon: {
-                    Image(systemName: item.symbol)
+                    .padding(.vertical, 4)
+                    .tag(item)
                 }
-                .padding(.vertical, 4)
-                .tag(item)
+                FavoritesSidebarSection { section = .chords }
             }
             .navigationSplitViewColumnWidth(min: 190, ideal: 210, max: 260)
             .safeAreaInset(edge: .bottom) {
@@ -170,5 +173,77 @@ struct ModePlaceholderView: View {
         .padding(40)
         .glassPanel(cornerRadius: 28)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+
+/// "Favorite chords" in the sidebar: a folder that opens downward and scrolls once it's long.
+/// Clicking a chord opens it on the Chords page, in its saved shape.
+struct FavoritesSidebarSection: View {
+    @Environment(AppSettings.self) private var settings
+    @Environment(Favorites.self) private var favorites
+    let showChords: () -> Void
+    @AppStorage("favoritesExpanded") private var expanded = true
+
+    private let rowHeight: CGFloat = 30
+
+    var body: some View {
+        Section(isExpanded: $expanded) {
+            if favorites.items.isEmpty {
+                Text("Tap the heart on any chord to keep it here.")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                ScrollView(.vertical) {
+                    LazyVStack(alignment: .leading, spacing: 0) {
+                        ForEach(favorites.items) { f in
+                            row(f)
+                        }
+                    }
+                }
+                .scrollIndicators(.automatic)
+                .frame(height: min(CGFloat(favorites.items.count), 8) * rowHeight)
+            }
+        } header: {
+            HStack(spacing: 6) {
+                Image(systemName: "heart.fill").foregroundStyle(Theme.third)
+                Text("Favorite chords")
+                Spacer()
+                if !favorites.items.isEmpty {
+                    Text("\(favorites.items.count)").foregroundStyle(.secondary).monospacedDigit()
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private func row(_ f: FavoriteChord) -> some View {
+        if let chord = f.chord(style: settings.accidentalStyle) {
+            Button {
+                favorites.requestOpen(f)
+                showChords()
+            } label: {
+                HStack(spacing: 8) {
+                    Text(chord.prettySymbol)
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .lineLimit(1)
+                    Spacer(minLength: 4)
+                    if let frets = f.frets {
+                        Text(frets.map { $0.map(String.init) ?? "x" }.joined(separator: frets.contains { ($0 ?? 0) > 9 } ? "-" : ""))
+                            .font(.system(size: 10.5, design: .monospaced))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                }
+                .padding(.horizontal, 6)
+                .frame(height: rowHeight)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(chord.displayName)
+            .contextMenu {
+                Button("Remove from favorites", role: .destructive) { favorites.remove(f) }
+            }
+        }
     }
 }

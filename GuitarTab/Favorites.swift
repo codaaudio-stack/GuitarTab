@@ -52,6 +52,20 @@ final class Favorites {
         save()
     }
 
+    /// A favorite the sidebar asked the Chords page to open; the page takes it when it shows.
+    private(set) var pendingOpen: FavoriteChord?
+    private(set) var openRequests = 0
+
+    func requestOpen(_ f: FavoriteChord) {
+        pendingOpen = f
+        openRequests += 1
+    }
+
+    func takePendingOpen() -> FavoriteChord? {
+        defer { pendingOpen = nil }
+        return pendingOpen
+    }
+
     func remove(_ f: FavoriteChord) {
         items.removeAll { $0 == f }
         save()

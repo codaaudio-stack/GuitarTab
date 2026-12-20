@@ -72,9 +72,6 @@ struct ChordBrowserView: View {
             VoicingStrip(voicings: voicings, selected: $selected)
 
             VStack(spacing: 12) {
-                if !favorites.items.isEmpty {
-                    FavoritesRow(current: FavoriteChord(chord: chord, voicing: voicing), open: open)
-                }
                 RootPicker(root: $root, style: settings.accidentalStyle, namespace: rootHighlight)
                 TypePicker(chordType: $chordType, namespace: typeHighlight)
                 BassPicker(chord: chord, bass: $bass, style: settings.accidentalStyle)
@@ -86,6 +83,8 @@ struct ChordBrowserView: View {
         .padding(.horizontal, 28)
         .padding(.bottom, 20)
         .task(id: voicingKey) { await loadVoicings() }
+        .onAppear { if let f = favorites.takePendingOpen() { open(f) } }
+        .onChange(of: favorites.openRequests) { _, _ in if let f = favorites.takePendingOpen() { open(f) } }
         .onChange(of: root) { _, _ in
             if let k = keepBass { bass = k; keepBass = nil } else { bass = nil }
         }
@@ -368,7 +367,6 @@ struct TypePicker: View {
     @Binding var chordType: ChordType
     let namespace: Namespace.ID
 
-    private let columns = [GridItem(.adaptive(minimum: 70), spacing: 4, alignment: .leading)]
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -384,7 +382,8 @@ struct TypePicker: View {
                                     .foregroundStyle(Theme.textSecondary)
                                     .frame(width: 92, alignment: .leading)
                                     .padding(.top, 11)
-                                LazyVGrid(columns: columns, alignment: .leading, spacing: 4) {
+                                // Flows left to right; each chip is as wide as its name, never wrapped.
+                                FlowLayout(spacing: 4) {
                                     ForEach(types) { type in
                                         Chip(title: type.symbol.isEmpty ? "Major" : type.symbol, isSelected: type == chordType,
                                              namespace: namespace, highlightID: "type", minWidth: 66) {
@@ -474,37 +473,3 @@ struct BassPicker: View {
     }
 }
 
-
-/// The player's hearted chords, newest first. Click one to open it; right-click to remove.
-struct FavoritesRow: View {
-    @Environment(AppSettings.self) private var settings
-    @Environment(Favorites.self) private var favorites
-    let current: FavoriteChord
-    let open: (FavoriteChord) -> Void
-
-    var body: some View {
-        HStack(spacing: 10) {
-            Label("Favorites", systemImage: "heart.fill")
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(Theme.third)
-                .frame(width: 92, alignment: .leading)
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(favorites.items) { f in
-                        if let chord = f.chord(style: settings.accidentalStyle) {
-                            Chip(title: chord.prettySymbol + (f.frets.map { "  " + shape($0) } ?? ""),
-                                 isSelected: f == current) { open(f) }
-                                .contextMenu {
-                                    Button("Remove from favorites", role: .destructive) { favorites.remove(f) }
-                                }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    private func shape(_ frets: [Int?]) -> String {
-        frets.map { $0.map(String.init) ?? "x" }.joined(separator: frets.contains { ($0 ?? 0) > 9 } ? "-" : "")
-    }
-}
