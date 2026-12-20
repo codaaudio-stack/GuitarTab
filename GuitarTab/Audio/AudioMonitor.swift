@@ -249,7 +249,8 @@ final class AudioMonitor {
         findPeaks = Array(repeating: 0, count: activeDevice?.channelCount ?? 0)
     }
 
-    /// Records 15 seconds of the raw input plus the detector readings to Downloads.
+    /// Records the raw input plus the detector readings to Downloads, until `stopRecording()`
+    /// or a 5-minute safety cap.
     func recordDiagnostic() {
         guard status == .running, let worker, let format, let device = activeDevice else { return }
         let info = """
@@ -269,13 +270,25 @@ final class AudioMonitor {
         recordSamples.reserveCapacity(Int(format.sampleRate * (Self.recordSeconds + 1)))
         recordTarget = Int(format.sampleRate * Self.recordSeconds)
         recordStarted = Date()
+        recordingElapsed = 0
+        stopRequested = false
         _ = engine.drainRecording()
         worker.startLog()
         engine.recording.store(1)
     }
 
-    private static let recordSeconds = 15.0
+    private static let recordSeconds = 300.0
     @ObservationIgnored private var recordSamples: [Float] = []
+    @ObservationIgnored private var stopRequested = false
+    /// Seconds recorded so far.
+    private(set) var recordingElapsed: TimeInterval = 0
+
+    /// Ends the diagnostic recording and saves it.
+    func stopRecording() {
+        guard recordStarted != nil else { return }
+        stopRequested = true
+        pumpRecording()
+    }
     @ObservationIgnored private var recordTarget = 0
     private var recordStarted: Date?
     @ObservationIgnored private var recordInfo = ""
@@ -285,8 +298,10 @@ final class AudioMonitor {
         guard let started = recordStarted else { return }
         recordSamples.append(contentsOf: engine.drainRecording())
         recordingProgress = min(Double(recordSamples.count) / Double(max(recordTarget, 1)), 1)
-        let timedOut = Date().timeIntervalSince(started) > Self.recordSeconds + 5
-        guard recordSamples.count >= recordTarget || timedOut || status != .running else { return }
+        recordingElapsed = Date().timeIntervalSince(started)
+        let timedOut = recordingElapsed > Self.recordSeconds + 5
+        guard recordSamples.count >= recordTarget || timedOut || stopRequested || status != .running else { return }
+        stopRequested = false
         engine.recording.store(0)
         recordStarted = nil
         let log = worker?.stopLog() ?? []

@@ -353,12 +353,15 @@ private struct DiagnosticBar: View {
         HStack(spacing: 12) {
             Image(systemName: "waveform.badge.magnifyingglass")
                 .foregroundStyle(Theme.accent)
-            if let progress = audio.recordingProgress {
-                Text("Recording… pluck each open string, low to high, letting each ring for 2 seconds. Then strum an open E chord.")
+            if audio.recordingProgress != nil {
+                Circle().fill(.red).frame(width: 9, height: 9)
+                Text("Recording \(Int(audio.recordingElapsed) / 60):\(String(format: "%02d", Int(audio.recordingElapsed) % 60)). Play, then press Stop. (Stops by itself after 5 minutes.)")
                     .font(.system(size: 12))
                     .foregroundStyle(Theme.textPrimary)
+                    .monospacedDigit()
                 Spacer()
-                ProgressView(value: progress).frame(width: 120)
+                Button("Stop") { audio.stopRecording() }
+                    .keyboardShortcut(.defaultAction)
             } else {
                 switch audio.lastRecording {
                 case let .success(url):
@@ -373,7 +376,7 @@ private struct DiagnosticBar: View {
                         .foregroundStyle(.red)
                     Spacer()
                 case nil:
-                    Text("Notes not reading right? Record a 15-second test so the detector can be tuned to your guitar.")
+                    Text("Notes not reading right? Record a test so the detector can be tuned to your guitar.")
                         .font(.system(size: 12))
                         .foregroundStyle(Theme.textSecondary)
                     Spacer()
