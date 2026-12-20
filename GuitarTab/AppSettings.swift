@@ -29,6 +29,14 @@ final class AppSettings {
     var playbackEnabled: Bool { didSet { defaults.set(playbackEnabled, forKey: Keys.playback) } }
     var appearance: AppearanceMode { didSet { defaults.set(appearance.rawValue, forKey: Keys.appearance) } }
     var fretboardShade: FretboardShade { didSet { defaults.set(fretboardShade.rawValue, forKey: Keys.fretboardShade) } }
+    /// The input the player chose, by Core Audio UID. Empty means the system default input.
+    var inputDeviceUID: String { didSet { defaults.set(inputDeviceUID, forKey: Keys.inputDevice) } }
+    /// Input channel on that device, 0-based, remembered per device.
+    var inputChannels: [String: Int] { didSet { defaults.set(inputChannels, forKey: Keys.inputChannels) } }
+    /// Noise gate in dBFS: quieter input is ignored, so hum and room noise don't read as notes.
+    var noiseGateDB: Double { didSet { defaults.set(noiseGateDB, forKey: Keys.noiseGate) } }
+    /// Tuning reference for A4, in Hz.
+    var a4Reference: Double { didSet { defaults.set(a4Reference, forKey: Keys.a4) } }
 
     var tuning: Tuning { Tuning.preset(id: tuningID) ?? .standard }
 
@@ -43,6 +51,10 @@ final class AppSettings {
         playbackEnabled = defaults.bool(forKey: Keys.playback)
         appearance = AppearanceMode(rawValue: defaults.string(forKey: Keys.appearance) ?? "") ?? .system
         fretboardShade = FretboardShade(rawValue: defaults.string(forKey: Keys.fretboardShade) ?? "") ?? .light
+        inputDeviceUID = defaults.string(forKey: Keys.inputDevice) ?? ""
+        inputChannels = defaults.dictionary(forKey: Keys.inputChannels) as? [String: Int] ?? [:]
+        noiseGateDB = defaults.object(forKey: Keys.noiseGate) as? Double ?? -50
+        a4Reference = defaults.object(forKey: Keys.a4) as? Double ?? 440
     }
 
     private enum Keys {
@@ -54,5 +66,9 @@ final class AppSettings {
         static let playback = "playbackEnabled"
         static let appearance = "appearance"
         static let fretboardShade = "fretboardShade"
+        static let inputDevice = "inputDeviceUID"
+        static let inputChannels = "inputChannels"
+        static let noiseGate = "noiseGateDB"
+        static let a4 = "a4Reference"
     }
 }

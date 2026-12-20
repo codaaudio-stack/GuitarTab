@@ -1,0 +1,171 @@
+import Foundation
+
+/// How a played frame compares with a chord the player was asked for.
+public struct ChordCheck: Sendable, Equatable {
+    /// Required chord tones that were not heard.
+    public var missing: Set<PitchClass>
+    /// Clearly heard notes that don't belong to the chord.
+    public var extra: Set<PitchClass>
+    /// False when the chord asks for a bass note (an inversion or slash chord) and the
+    /// lowest note heard is a different one.
+    public var bassMatches: Bool
+
+    public var isMatch: Bool { missing.isEmpty && extra.isEmpty && bassMatches }
+}
+
+/// A chord name suggested for what was heard.
+public struct ChordGuess: Sendable, Equatable {
+    public var chord: Chord
+    public var score: Double
+}
+
+/// Turns detected notes into chord names, or checks them against an expected chord.
+public enum ChordRecognizer {
+    /// Strength a pitch class needs to count as present.
+    public static let presence: Float = 0.1
+    /// Strength a wrong note needs before it counts against a match.
+    public static let wrongNote: Float = 0.3
+
+    /// Pitch classes heard in a frame, with their strengths.
+    public static func heard(_ frame: PolyphonicFrame) -> [PitchClass: Float] {
+        var result: [PitchClass: Float] = [:]
+        for (i, w) in frame.pitchClassStrengths.enumerated() where w >= presence {
+            result[PitchClass(i)] = w
+        }
+        return result
+    }
+
+    /// Semitones from a string to its 3rd, 5th, 6th, 7th, 9th, 10th, 11th and 13th harmonics.
+    static let harmonicOffsets = [19, 28, 31, 33, 34, 38, 40, 41, 42, 44]
+    /// Strength above which a note counts even if it could be a harmonic.
+    public static let clearNote: Float = 0.85
+
+    /// How strongly each pitch class was heard as a played note rather than as a harmonic of
+    /// one of the given chord tones. A string's 7th harmonic sounds two octaves and a minor
+    /// 7th up, so a loud E string alone would otherwise "play" a D; such notes only count
+    /// when they're clearly louder than a harmonic.
+    /// - Parameter lowestNote: MIDI note of the lowest open string; harmonics can only come
+    ///   from notes the guitar can actually play.
+    ///   - lenient: also treat weak notes a 12th or 19th above any chord tone as harmonics,
+    ///     even when that string was missed. Used when looking for wrong notes, so a
+    ///     string's own overtones are never held against the player.
+    public static func evidence(_ frame: PolyphonicFrame, tones: Set<PitchClass>, lowestNote: Int = 40,
+                                lenient: Bool = false) -> [PitchClass: Float] {
+        var result: [PitchClass: Float] = [:]
+        let sounding = Set(frame.notes.map(\.midi))
+        for note in frame.notes where note.strength >= presence {
+            // The 7th harmonic sits about 30 cents flat of the note it imitates, so a flat
+            // note in that spot is a harmonic however loud it is.
+            let seventh = note.cents < -14 && [33, 34].contains { offset in
+                let source = note.midi - offset
+                return source >= lowestNote && tones.contains(PitchClass(source))
+            }
+            if seventh { continue }
+            let harmonic = harmonicOffsets.contains { offset in
+                let source = note.midi - offset
+                guard source >= lowestNote && tones.contains(PitchClass(source)) else { return false }
+                // The 3rd and 6th harmonics (a 12th and a 19th up) are strong enough to show
+                // even when their string was missed in this frame.
+                return sounding.contains(source) || (lenient && (offset == 19 || offset == 31) && note.strength < 0.5)
+            }
+            guard !harmonic || note.strength >= clearNote else { continue }
+            result[note.pitchClass] = max(result[note.pitchClass] ?? 0, note.strength)
+        }
+        return result
+    }
+
+    /// Checks a frame against the chord the player should be playing.
+    public static func check(_ frame: PolyphonicFrame, against chord: Chord, lowestNote: Int = 40) -> ChordCheck {
+        let allowed = chord.pitchClasses
+        let present = evidence(frame, tones: allowed, lowestNote: lowestNote)
+        var missing = chord.requiredPitchClasses.subtracting(present.keys)
+        // A fifth that sits a 12th above a lower chord tone is buried under that string's own
+        // 3rd harmonic and often can't be told apart from it. Don't fail a chord for it.
+        let rootHeard = present[chord.root.pitchClass] != nil
+        let fifth = chord.root.pitchClass + 7
+        if rootHeard && missing.contains(fifth) && chord.type.intervals.contains(where: { $0.semitones % 12 == 7 }) {
+            missing.remove(fifth)
+        }
+        let suspicious = evidence(frame, tones: allowed, lowestNote: lowestNote, lenient: true)
+        let extra = Set(suspicious.filter { $0.value >= wrongNote && !allowed.contains($0.key) }.keys)
+        var bassMatches = true
+        if chord.bass != nil {
+            bassMatches = frame.bass?.pitchClass == chord.bassPitch
+        }
+        return ChordCheck(missing: missing, extra: extra, bassMatches: bassMatches)
+    }
+
+    /// Names what was heard, best first. Inversions and slash basses are included. Each
+    /// candidate is judged the way `check` judges a target, so a string's overtones don't
+    /// turn a plain chord into a 9th or 11th.
+    public static func identify(_ frame: PolyphonicFrame, style: AccidentalStyle = .sharps, limit: Int = 5,
+                                types: [ChordType] = ChordType.all, lowestNote: Int = 40) -> [ChordGuess] {
+        let heardAll = heard(frame)
+        guard heardAll.count >= 2 else { return [] }
+        let bass = frame.bass?.pitchClass
+        var guesses: [ChordGuess] = []
+        for rootValue in 0..<12 {
+            let root = PitchClass(rootValue)
+            guard heardAll[root] != nil else { continue }
+            for type in types {
+                let tones = Set(type.intervals.map { root + $0.semitones })
+                let required = Set(type.requiredIntervals.map { root + $0.semitones })
+                let present = evidence(frame, tones: tones, lowestNote: lowestNote)
+                guard required.isSubset(of: present.keys) else { continue }
+                let suspicious = evidence(frame, tones: tones, lowestNote: lowestNote, lenient: true)
+                var score = 0.0
+                for (pc, w) in present where tones.contains(pc) { score += Double(w) }
+                for (pc, w) in suspicious where !tones.contains(pc) { score -= 1.6 * Double(w) + 0.25 }
+                // Prefer the simplest name that covers what was heard.
+                score -= 0.06 * Double(tones.count)
+                score -= [0, 0.08, 0.18, 0.3][type.tier.rawValue - 1]
+                if bass == root { score += 0.35 }
+                var chord = Chord(root: root, type: type, style: style)
+                if let bass, bass != root {
+                    chord = chord.withBass(bass, style: style)
+                    if !tones.contains(bass) { score -= 0.4 }
+                }
+                guesses.append(ChordGuess(chord: chord, score: score))
+            }
+        }
+        guesses.sort { $0.score > $1.score }
+        return Array(guesses.prefix(limit))
+    }
+}
+
+/// Decides over time whether the player is playing a target chord: the chord must check out
+/// on several consecutive frames (≈21 ms apart), which rides out the smeared frames of the
+/// strum itself and stray single-frame readings.
+public struct ChordMatcher: Sendable {
+    public var target: Chord
+    public var lowestNote: Int
+    public var requiredFrames: Int
+    public private(set) var streak = 0
+    public private(set) var lastCheck: ChordCheck?
+    private var previousLevel: Float = 0
+
+    public init(target: Chord, lowestNote: Int = 40, requiredFrames: Int = 2) {
+        self.target = target
+        self.lowestNote = lowestNote
+        self.requiredFrames = requiredFrames
+    }
+
+    /// Feeds one frame; returns true once the chord has been heard long enough.
+    public mutating func process(_ frame: PolyphonicFrame) -> Bool {
+        let check = ChordRecognizer.check(frame, against: target, lowestNote: lowestNote)
+        lastCheck = check
+        // While the level is still climbing, strings are still being added (a slow strum or
+        // an upstroke that hasn't reached the bass yet), so the chord isn't complete.
+        let settled = frame.level <= previousLevel * 1.12
+        previousLevel = frame.level
+        streak = check.isMatch && settled ? streak + 1 : 0
+        return streak >= requiredFrames
+    }
+
+    public mutating func reset(target: Chord? = nil) {
+        if let target { self.target = target }
+        streak = 0
+        lastCheck = nil
+        previousLevel = 0
+    }
+}
