@@ -219,6 +219,21 @@ final class ToneTests: XCTestCase {
         XCTAssertGreaterThan(boosted - one, 6)
     }
 
+    func testIRBlendAlignsAndInverts() {
+        // The same decaying IR twice, the second with 1 ms of silence in front (a different pack).
+        let ir = (0..<1500).map { Float(exp(-Double($0) / 200) * sin(Double($0) * 0.3)) }
+        let a = UUID(), b = UUID()
+        ImpulseStore.shared.set(a, .init(samples: ir, sampleRate: 48000))
+        ImpulseStore.shared.set(b, .init(samples: [Float](repeating: 0, count: 48) + ir, sampleRate: 48000))
+        func energy(_ x: [Float]?) -> Double { (x ?? []).reduce(0) { $0 + Double($1 * $1) } }
+        let one = energy(ImpulseStore.shared.blend([.init(id: a)], sampleRate: 48000, maxLength: 8192))
+        let aligned = energy(ImpulseStore.shared.blend([.init(id: a), .init(id: b)], align: true, sampleRate: 48000, maxLength: 8192))
+        let inverted = energy(ImpulseStore.shared.blend([.init(id: a), .init(id: b, invert: true)], align: true, sampleRate: 48000, maxLength: 8192))
+        print("IR blend energy: one \(one), aligned pair \(aligned), aligned + inverted \(inverted)")
+        XCTAssertEqual(aligned / one, 4, accuracy: 0.2)      // in phase: +6 dB
+        XCTAssertLessThan(inverted / one, 0.01)              // flipped: cancels
+    }
+
     func testTonePresetWithoutIRSlotsStillDecodes() throws {
         var p = TonePreset.studioClean
         p.setIR(1, UUID())

@@ -149,8 +149,11 @@ public final class ToneChain: @unchecked Sendable {
             lastCab = (c.model, c.values, irs, store)
             if preset[.cab].modelID == ToneCatalog.irLoaderID {
                 // Levels are the model's first two values; an empty loader passes the amp through.
-                let blended = ImpulseStore.shared.blend([(irs[0], Double(c.values[0])), (irs[1], Double(c.values[1]))],
-                                                        sampleRate: sampleRate, maxLength: cab.maxLength)
+                // Values, in model order: level 1, level 2, delay 2, auto-align, invert 2.
+                let blended = ImpulseStore.shared.blend(
+                    [.init(id: irs[0], gainDB: Double(c.values[0])),
+                     .init(id: irs[1], gainDB: Double(c.values[1]), delayMs: Double(c.values[2]), invert: c.values[4] >= 0.5)],
+                    align: c.values[3] >= 0.5, sampleRate: sampleRate, maxLength: cab.maxLength)
                 cab.setImpulseResponse(blended ?? [0.5])
             } else {
                 cab.setImpulseResponse(CabinetDesigner.impulseResponse(model: c.model, distance: Double(c.values[0]),

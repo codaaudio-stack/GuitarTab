@@ -78,7 +78,7 @@ public struct ToneParameter: Sendable, Identifiable, Equatable {
         switch kind {
         case .knob: return String(format: "%.1f", v)
         case .percent: return "\(Int(v.rounded()))%"
-        case .milliseconds: return "\(Int(v.rounded())) ms"
+        case .milliseconds: return range.upperBound <= 10 ? String(format: "%.2f ms", v) : "\(Int(v.rounded())) ms"
         case .seconds: return String(format: v < 10 ? "%.1f s" : "%.0f s", v)
         case .decibels:
             if id == "gate" && v <= range.lowerBound { return "Off" }
@@ -211,9 +211,12 @@ public enum ToneCatalog {
                   note: "Oversized closed-back 4×12 with 30 W British speakers: the rectifier-style pairing.",
                   parameters: cabParameters(2.5, 5, 1)),
         ToneModel(id: irLoaderID, name: "Your IRs", short: "Two IR slots, blended",
-                  note: "Load your own cab impulse responses (WAV or AIFF). Both slots play together, each at its own level; set one to the bottom to hear the other alone. The EQ works on the result.",
+                  note: "Load your own cab impulse responses (WAV or AIFF). Both slots play together, each at its own level; set one to the bottom to hear the other alone. Auto-align lines up where the two IRs start; flip slot 2\u{2019}s phase or nudge its delay if the blend sounds thin. The EQ works on the result.",
                   parameters: [ToneParameter("levelA", "Slot 1 level", .decibels, -30...6, 0),
-                               ToneParameter("levelB", "Slot 2 level", .decibels, -30...6, 0)]
+                               ToneParameter("levelB", "Slot 2 level", .decibels, -30...6, 0),
+                               ToneParameter("delayB", "Slot 2 delay", .milliseconds, 0...2, 0),
+                               .toggle("alignB", "Auto-align", true),
+                               .toggle("invertB", "Slot 2 phase invert", false)]
                       + cabEQBands.indices.map { ToneParameter(eqID($0), eqLabel($0), .decibels, -12...12, 0) }),
     ]
 
