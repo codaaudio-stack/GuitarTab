@@ -55,20 +55,9 @@ final class RecordingReplayTests: XCTestCase {
         }
         // GUITARTAB_TARGETS="E,A,C,D,Dmaj7": for each listed chord, when Learn mode would have
         // accepted it (ChordMatcher, 5 frames), as time ranges.
-        // Add a shape after @ to check against it, e.g. "Gmaj9@3-x-4-2-3-x" (frets low to high).
-        var shapes: [[Int]] = []
         let targets: [Chord] = (ProcessInfo.processInfo.environment["GUITARTAB_TARGETS"] ?? "")
-            .split(separator: ",").compactMap { item -> Chord? in
-                let parts = item.trimmingCharacters(in: .whitespaces).split(separator: "@").map(String.init)
-                guard let c = parseChord(parts[0]) else { return nil }
-                shapes.append(parts.count > 1 ? parseShape(parts[1]) : [])
-                return c
-            }
-        var matchers = targets.enumerated().map { i, t in
-            var m = ChordMatcher(target: t, lowestNote: lowestNote, requiredFrames: 5)
-            m.shape = shapes[i]
-            return m
-        }
+            .split(separator: ",").compactMap { parseChord(String($0).trimmingCharacters(in: .whitespaces)) }
+        var matchers = targets.map { ChordMatcher(target: $0, lowestNote: lowestNote, requiredFrames: 5) }
         var spans: [[(Double, Double)]] = targets.map { _ in [] }
         var offset = 0
         while offset < samples.count {
@@ -116,7 +105,7 @@ final class RecordingReplayTests: XCTestCase {
         flush(Double(samples.count) / sampleRate)
         for (i, chord) in targets.enumerated() {
             let list = spans[i].map { String(format: "%.2f–%.2f", $0.0, $0.1) }.joined(separator: ", ")
-            print("  target \(chord.symbol)\(shapes[i].isEmpty ? "" : " in shape \(shapes[i])"): " + (list.isEmpty ? "never accepted" : "accepted at " + list))
+            print("  target \(chord.symbol): " + (list.isEmpty ? "never accepted" : "accepted at " + list))
         }
         print("  pitch readings: \(raw), without a pitch: \(rawNil)")
     }
@@ -144,16 +133,6 @@ final class RecordingReplayTests: XCTestCase {
             o += 8 + size + (size & 1)
         }
         throw CocoaError(.fileReadCorruptFile)
-    }
-}
-
-/// "3-x-4-2-3-x" or "x32010" (standard tuning, low to high) → the MIDI notes played.
-func parseShape(_ text: String) -> [Int] {
-    let tokens: [String] = text.contains("-") ? text.split(separator: "-").map(String.init) : text.map { String($0) }
-    let open = Tuning.standard.openNotes
-    return tokens.enumerated().compactMap { i, t in
-        guard i < open.count, let f = Int(t) else { return nil }
-        return open[i] + f
     }
 }
 

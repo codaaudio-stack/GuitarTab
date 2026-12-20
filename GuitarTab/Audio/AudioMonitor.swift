@@ -344,11 +344,6 @@ final class AudioMonitor {
         return generation
     }
 
-    /// The shape shown for the current target, so the check knows which strings ring.
-    func setChordShape(_ voicing: Voicing) {
-        chordTarget.setShape(voicing.midiNotes(in: settings.tuning))
-    }
-
     // MARK: Listen-back
 
     /// Output route chosen for the active output device: first channel and stereo.

@@ -130,14 +130,10 @@ public final class ChordTargetTracker: @unchecked Sendable {
 
     /// Starts listening for a chord (nil stops). Returns the new generation.
     @discardableResult
-    public func setTarget(_ chord: Chord?, shape: [Int] = [], lowestNote: Int) -> Int {
+    public func setTarget(_ chord: Chord?, lowestNote: Int) -> Int {
         lock.lock(); defer { lock.unlock() }
         self.lowestNote = lowestNote
-        matcher = chord.map {
-            var m = ChordMatcher(target: $0, lowestNote: lowestNote, requiredFrames: requiredFrames)
-            m.shape = shape
-            return m
-        }
+        matcher = chord.map { ChordMatcher(target: $0, lowestNote: lowestNote, requiredFrames: requiredFrames) }
         startTime = nil
         lastHeard = [:]
         lastProblem = nil
@@ -149,12 +145,6 @@ public final class ChordTargetTracker: @unchecked Sendable {
         fresh.missing = chord?.requiredPitchClasses ?? []
         state = fresh
         return state.generation
-    }
-
-    /// Sets the shape shown for the current target once it is known, without starting over.
-    public func setShape(_ shape: [Int]) {
-        lock.lock(); defer { lock.unlock() }
-        matcher?.shape = shape
     }
 
     public func read() -> State {
@@ -182,10 +172,6 @@ public final class ChordTargetTracker: @unchecked Sendable {
         // Remember chord tones heard over the last quarter second, so the display doesn't flicker.
         let present = ChordRecognizer.evidence(frame, tones: chord.pitchClasses, lowestNote: lowestNote)
         for pc in present.keys where chord.pitchClasses.contains(pc) { lastHeard[pc.value] = time }
-        if let check = matcher.lastCheck, !frame.notes.isEmpty {
-            // Chord tones the shape-aware check counts as played light up too.
-            for pc in chord.requiredPitchClasses where !check.missing.contains(pc) { lastHeard[pc.value] = time }
-        }
         state.heard = Set(lastHeard.filter { time - $0.value < 0.25 }.keys.map(PitchClass.init))
         if let check = matcher.lastCheck, !frame.notes.isEmpty {
             // Only show a problem that lasts a few frames, not the smear of a strum.

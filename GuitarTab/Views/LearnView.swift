@@ -70,10 +70,7 @@ struct LearnView: View {
             audio.acquire()
             deck.level = settings.learnLevel
             deck.style = settings.accidentalStyle
-            if chord == nil { advance() } else {
-                targetGeneration = audio.setChordTarget(chord)
-                if let voicing { audio.setChordShape(voicing) }
-            }
+            if chord == nil { advance() } else { targetGeneration = audio.setChordTarget(chord) }
         }
         .onDisappear {
             audio.setChordTarget(nil)
@@ -151,7 +148,7 @@ struct LearnView: View {
         chord = next
         voicing = shape
         targetGeneration = audio.setChordTarget(next)
-        if let shape { audio.setChordShape(shape); return }
+        if shape != nil { return }
         let tuning = settings.tuning
         Task {
             let found = await Task.detached(priority: .userInitiated) {
@@ -161,7 +158,6 @@ struct LearnView: View {
             // Some chords have no playable shape in a tuning; pick another.
             guard !found.isEmpty else { chord = nil; advance(); return }
             let index = deck.voicingIndex(count: found.count)
-            audio.setChordShape(found[index])
             withAnimation(.spring(response: 0.4, dampingFraction: 0.85)) { voicing = found[index] }
         }
     }
