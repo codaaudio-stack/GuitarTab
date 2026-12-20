@@ -78,9 +78,10 @@ public final class ChordFollower: @unchecked Sendable {
 
     /// A strummed chord's third is often the faintest note, and the recognizer can set it
     /// aside as the root's 5th harmonic, leaving a "5" chord. Improvise needs to know major
-    /// from minor, so any trace of a third in the pooled readings decides it; a minor third
-    /// wins unless it is much fainter than the major one (the root's own harmonic).
-    static let thirdTrace: Float = 0.04
+    /// from minor. Any trace of a minor third counts (no string of a major chord makes one),
+    /// but a major third needs more, because the root's own 5th harmonic is one.
+    public static var minorTrace: Float = 0.02
+    public static var majorTrace: Float = 0.04
 
     static func withThird(_ chord: Chord?, pooled: PolyphonicFrame, style: AccidentalStyle) -> Chord? {
         guard let chord, chord.type.id == "5" else { return chord }
@@ -88,8 +89,8 @@ public final class ChordFollower: @unchecked Sendable {
         let root = chord.root.pitchClass
         let major = w[(root + 4).value], minor = w[(root + 3).value]
         let id: String
-        if minor >= thirdTrace && minor >= 0.6 * major { id = "m" }
-        else if major >= thirdTrace { id = "maj" }
+        if minor >= minorTrace && minor >= 0.3 * major { id = "m" }
+        else if major >= majorTrace && major >= 2 * minor { id = "maj" }
         else { return chord }
         guard let type = ChordType.all.first(where: { $0.id == id }) else { return chord }
         let bass = chord.bassPitch

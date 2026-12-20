@@ -313,17 +313,23 @@ private struct PageSwitch: View {
     }
 
     var body: some View {
-        Picker("Page", selection: $page) {
-            ForEach(TopPage.allCases) { p in
-                Label(p.title, systemImage: p.symbol).tag(p)
+        // Measured on a fixed slot that the offset doesn't move: a view inside an offset
+        // reports its moved position, which fed back into the shift.
+        Color.clear
+            .frame(width: 280, height: 30)
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minX } action: { natural = $0 }
+            .overlay {
+                Picker("Page", selection: $page) {
+                    ForEach(TopPage.allCases) { p in
+                        Label(p.title, systemImage: p.symbol).tag(p)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelStyle(.titleAndIcon)
+                .labelsHidden()
+                .frame(width: 280)
+                .offset(x: shift)
             }
-        }
-        .pickerStyle(.segmented)
-        .labelStyle(.titleAndIcon)
-        .labelsHidden()
-        .frame(width: 280)
-        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minX } action: { natural = $0 }
-        .offset(x: shift)
     }
 }
 
@@ -333,7 +339,7 @@ struct ToolbarStatus: View {
             ToolbarInputPill()
             ListenBackControl()
         }
-        .padding(.trailing, 14)
+        .padding(.trailing, 20)
     }
 }
 
