@@ -50,38 +50,34 @@ public final class AudioAnalyzer {
     }
 
     /// Strings still ringing from before (or in sympathy) make the combined waveform repeat
-    /// at an octave or more below the note being played, and a fading low string can look
-    /// like its own octave. The chord frame has already separated the ringing notes by their
-    /// harmonics, so: keep the reading if the frame hears that note clearly; otherwise move to the
-    /// strongest multiple (×2, ×3, ×4) the frame hears; if it hears none, keep the reading.
+    /// at an octave or more below the note being played, and a string's strong 2nd harmonic
+    /// can look like its own octave. The chord frame has already separated the ringing notes
+    /// by their harmonics, so among the reading and its multiples (×2, ×3, ×4) take the
+    /// lowest one the frame hears with real strength. If it hears none, keep the reading.
+    /// How strong (relative to the strongest candidate) a lower octave must be to be chosen.
+    nonisolated(unsafe) public static var octaveShare: Float = 0.3
+
     static func chooseOctave(_ reading: PitchReading, frame: PolyphonicFrame, maxFrequency: Double) -> PitchReading? {
         guard !frame.notes.isEmpty else { return reading }
-        // Match by frequency (within 60 cents), so a reading pulled off pitch by the mix of
-        // strings still finds its note.
-        func note(_ f: Double, within cents: Double = 60) -> DetectedNote? {
+        func note(_ f: Double, within cents: Double) -> DetectedNote? {
             frame.notes.filter { abs(1200 * log2($0.frequency / f)) < cents }.max { $0.strength < $1.strength }
         }
-        let baseNote = note(reading.frequency, within: 100)
-        let base = baseNote?.strength ?? 0
-        var best: (m: Int, strength: Float)?
-        for m in 2...4 {
+        var candidates: [(m: Int, note: DetectedNote)] = []
+        for m in 1...4 {
             let f = reading.frequency * Double(m)
-            guard f <= maxFrequency * 1.05, let n = note(f), n.strength >= 0.2 else { continue }
-            if best == nil || n.strength > best!.strength { best = (m, n.strength) }
+            guard f <= maxFrequency * 1.05, let n = note(f, within: m == 1 ? 100 : 80) else { continue }
+            candidates.append((m, n))
         }
-        // A note the frame hears clearly stays, unless a multiple is far louder (a string
-        // just plucked over a quieter one still ringing).
-        guard let best, base < 0.4 * best.strength else {
+        guard let strongest = candidates.map(\.note.strength).max() else { return reading }
+        guard let pick = candidates.first(where: { $0.note.strength >= octaveShare * strongest }) else { return reading }
+        if pick.m == 1 {
             // Between two notes the period of the mix can land well off any string; the frame
             // knows where the string really is, so drop such a reading rather than show it.
-            if let b = baseNote, abs(1200 * log2(b.frequency / reading.frequency)) > 30 { return nil }
+            if abs(1200 * log2(pick.note.frequency / reading.frequency)) > 30 { return nil }
             return reading
         }
         var r = reading
-        r.frequency *= Double(best.m)
-        // Take the frame's own estimate when it's close, as the multiplied reading carries
-        // any pull from the other strings.
-        if let n = note(r.frequency) { r.frequency = n.frequency }
+        r.frequency = pick.note.frequency
         return r
     }
 

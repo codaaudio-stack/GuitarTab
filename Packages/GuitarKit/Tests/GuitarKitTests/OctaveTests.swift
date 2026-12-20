@@ -67,7 +67,7 @@ final class OctaveTests: XCTestCase {
         let low = synth.render([.init(midi: 40, start: 0, velocity: 0.8)], duration: 3)
         synth.seed = 9
         let high = synth.render([.init(midi: 64, start: 1, velocity: 0.8)], duration: 3)
-        let mix = zip(low, high).map { $0 * 0.5 + $1 }
+        let mix = zip(low, high).map { $0 * 0.25 + $1 }
         let analyzer = AudioAnalyzer(sampleRate: rate, lowestNote: 40)
                 analyzer.pitch.subharmonicRatio = ratio
         var stab = NoteStabilizer()

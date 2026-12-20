@@ -11,6 +11,10 @@ final class RecordingReplayTests: XCTestCase {
         guard let root = ProcessInfo.processInfo.environment["GUITARTAB_RECORDINGS"] else {
             throw XCTSkip("Set GUITARTAB_RECORDINGS to replay real recordings")
         }
+        if let share = ProcessInfo.processInfo.environment["GUITARTAB_OCTAVE_SHARE"].flatMap(Float.init) {
+            AudioAnalyzer.octaveShare = share
+            print("octave share: \(share)")
+        }
         let fm = FileManager.default
         let folders = try fm.contentsOfDirectory(atPath: root).filter { $0.hasPrefix("GuitarTab") }.sorted()
         XCTAssertFalse(folders.isEmpty, "No recordings found in \(root)")
