@@ -70,10 +70,8 @@ struct RootView: View {
                 .labelStyle(.titleAndIcon)
                 .frame(width: 280)
             }
-            if page == .practice {
-                ToolbarItem(placement: .primaryAction) { ListenBackControl() }
-            }
         }
+        .modifier(PracticeToolbar(show: page == .practice))
         .tint(Theme.accent)
     }
 }
@@ -189,7 +187,7 @@ struct FavoritesSidebarSection: View {
     @AppStorage("favoritesExpanded") private var expanded = true
     @State private var confirmClear = false
 
-    private let rowHeight: CGFloat = 30
+    private let rowHeight: CGFloat = 38
 
     var body: some View {
         Section(isExpanded: $expanded) {
@@ -227,18 +225,19 @@ struct FavoritesSidebarSection: View {
                 favorites.requestOpen(f)
                 showChords()
             } label: {
-                HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 1) {
                     Text(chord.prettySymbol)
                         .font(.system(size: 12.5, weight: .semibold))
                         .lineLimit(1)
-                    Spacer(minLength: 4)
                     if let frets = f.frets {
-                        Text(frets.map { $0.map(String.init) ?? "x" }.joined(separator: frets.contains { ($0 ?? 0) > 9 } ? "-" : ""))
+                        Text(frets.map { $0.map(String.init) ?? "x" }.joined(separator: " "))
                             .font(.system(size: 10.5, design: .monospaced))
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
+                            .minimumScaleFactor(0.8)
                     }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 6)
                 .frame(height: rowHeight)
                 .contentShape(Rectangle())
@@ -257,6 +256,79 @@ struct FavoritesSidebarSection: View {
     }
 }
 
+/// The practice pages' toolbar: your input on the left, listen back on the right, inset from
+/// the window edge like the panels below.
+struct PracticeToolbar: ViewModifier {
+    let show: Bool
+
+    func body(content: Content) -> some View {
+        if #available(macOS 26, *) {
+            content.toolbar {
+                if show {
+                    ToolbarItem(placement: .primaryAction) { ToolbarStatus() }
+                        .sharedBackgroundVisibility(.hidden)
+                }
+            }
+        } else {
+            content.toolbar {
+                if show {
+                    ToolbarItem(placement: .primaryAction) { ToolbarStatus() }
+                }
+            }
+        }
+    }
+}
+
+struct ToolbarStatus: View {
+    var body: some View {
+        HStack(spacing: 8) {
+            ToolbarInputPill()
+            ListenBackControl()
+        }
+        .padding(.trailing, 14)
+    }
+}
+
+/// A capsule the same height as the page switch, for toolbar controls.
+private struct ToolbarPill: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .padding(.horizontal, 12)
+            .frame(height: 30)
+            .background(Capsule().fill(Theme.control))
+            .overlay(Capsule().strokeBorder(Theme.panelStroke, lineWidth: 1))
+    }
+}
+
+/// The input in use, its channel and level. Opens Settings → Audio.
+struct ToolbarInputPill: View {
+    @Environment(AudioMonitor.self) private var audio
+
+    var body: some View {
+        SettingsLink {
+            HStack(spacing: 8) {
+                Image(systemName: audio.activeDevice?.isBuiltIn == false ? "cable.connector" : "mic")
+                    .foregroundStyle(Theme.accent)
+                Text(audio.activeDevice?.name ?? "No input")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Theme.textPrimary)
+                    .lineLimit(1)
+                if let device = audio.activeDevice, device.channelCount > 1, device.channelNames.indices.contains(audio.channel) {
+                    Text(device.channelNames[audio.channel])
+                        .font(.system(size: 11))
+                        .foregroundStyle(Theme.textSecondary)
+                        .lineLimit(1)
+                }
+                LevelMeter(db: audio.level).frame(width: 60, height: 6)
+            }
+            .fixedSize()
+            .modifier(ToolbarPill())
+        }
+        .buttonStyle(.plain)
+        .help("Your input. Choose it in Settings → Audio")
+    }
+}
+
 /// Listen back from the practice pages: on/off, and which sound you hear.
 /// The same switch as on the Sound Builder page; flipping one flips the other.
 struct ListenBackControl: View {
@@ -264,13 +336,24 @@ struct ListenBackControl: View {
     @Environment(ToneLibrary.self) private var tones
 
     var body: some View {
-        HStack(spacing: 6) {
-            Toggle(isOn: Binding(get: { audio.monitoringOn }, set: { audio.setMonitoring($0) })) {
-                Label("Listen back", systemImage: audio.monitoringOn ? "headphones.circle.fill" : "headphones")
-                    .labelStyle(.titleAndIcon)
+        HStack(spacing: 10) {
+            Button { audio.setMonitoring(!audio.monitoringOn) } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: audio.monitoringOn ? "headphones.circle.fill" : "headphones")
+                    Text("Listen back")
+                }
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(audio.monitoringOn ? Theme.accent : Theme.textPrimary)
+                .contentShape(Rectangle())
             }
-            .toggleStyle(.button)
+            .buttonStyle(.plain)
             .help(audio.monitorMessage ?? "Hear your guitar through the Sound Builder tone. Detection still uses your clean signal.")
+            if audio.monitorMessage != nil {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .foregroundStyle(Theme.second)
+                    .help(audio.monitorMessage ?? "")
+            }
+            Divider().frame(height: 14)
             Menu {
                 Section("Factory") {
                     ForEach(tones.factory) { p in
@@ -286,17 +369,16 @@ struct ListenBackControl: View {
                 }
             } label: {
                 Text(tones.current.name + (tones.isModified ? " (edited)" : ""))
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(Theme.textSecondary)
                     .lineLimit(1)
             }
             .menuStyle(.borderlessButton)
             .fixedSize()
             .help("Choose the sound. Edit it on the Sound Builder page.")
-            if audio.monitorMessage != nil {
-                Image(systemName: "exclamationmark.triangle.fill")
-                    .foregroundStyle(Theme.second)
-                    .help(audio.monitorMessage ?? "")
-            }
         }
+        .fixedSize()
+        .modifier(ToolbarPill())
     }
 
     @ViewBuilder private func check(_ name: String, _ on: Bool) -> some View {

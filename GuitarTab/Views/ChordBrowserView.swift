@@ -57,8 +57,14 @@ struct ChordBrowserView: View {
                         .pickerStyle(.segmented)
                         .labelsHidden()
                         .frame(width: 220)
-                        HeartButton(on: favorites.contains(chord, voicing)) { favorites.toggle(chord, voicing) }
-                            .help("Favorite this chord in this shape")
+                        Toggle(isOn: Binding(get: { favorites.contains(chord, voicing) },
+                                             set: { _ in favorites.toggle(chord, voicing) })) {
+                            Image(systemName: favorites.contains(chord, voicing) ? "heart.fill" : "heart")
+                                .frame(width: 18)
+                        }
+                        .toggleStyle(.button)
+                        .tint(Theme.third)
+                        .help("Favorite this chord in this shape")
                         Toggle(isOn: $checking) {
                             Label("Check my playing", systemImage: checking ? "ear.fill" : "ear")
                         }
@@ -94,13 +100,18 @@ struct ChordBrowserView: View {
                 .animation(.easeOut(duration: 0.25), value: correct)
 
             VoicingStrip(voicings: voicings, selected: $selected)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .glassPanel(cornerRadius: 16)
 
             VStack(spacing: 12) {
                 RootPicker(root: $root, style: settings.accidentalStyle, namespace: rootHighlight)
+                Divider()
                 TypePicker(chordType: $chordType, namespace: typeHighlight)
+                Divider()
                 BassPicker(chord: chord, bass: $bass, style: settings.accidentalStyle)
             }
-            .padding(16)
+            .padding(18)
             .frame(maxHeight: .infinity, alignment: .top)
             .glassPanel(cornerRadius: 22)
         }
@@ -404,13 +415,34 @@ struct RootPicker: View {
     let namespace: Namespace.ID
 
     var body: some View {
-        HStack(spacing: 4) {
-            ForEach(PitchClass.all, id: \.self) { pc in
-                Chip(title: pc.spelled(style).pretty, isSelected: pc == root, namespace: namespace, highlightID: "root", minWidth: 44) {
-                    withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) { root = pc }
+        PickerRow(title: "Root") {
+            HStack(spacing: 4) {
+                ForEach(PitchClass.all, id: \.self) { pc in
+                    Chip(title: pc.spelled(style).pretty, isSelected: pc == root, namespace: namespace, highlightID: "root", minWidth: 52) {
+                        withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) { root = pc }
+                    }
                 }
-                .frame(maxWidth: .infinity)
             }
+        }
+    }
+}
+
+/// A row of the chord picker: a small caps title in a fixed column, then its chips, so every
+/// row's chips start at the same place.
+struct PickerRow<Content: View>: View {
+    static var labelWidth: CGFloat { 92 }
+    let title: String
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 10) {
+            Text(title.uppercased())
+                .font(.system(size: 9.5, weight: .bold))
+                .tracking(0.6)
+                .foregroundStyle(Theme.textSecondary)
+                .frame(width: Self.labelWidth, alignment: .leading)
+            content
+            Spacer(minLength: 0)
         }
     }
 }
@@ -486,12 +518,7 @@ struct BassPicker: View {
     }
 
     var body: some View {
-        HStack(spacing: 8) {
-            Text("BASS")
-                .font(.system(size: 10, weight: .bold))
-                .tracking(0.8)
-                .foregroundStyle(Theme.textSecondary)
-                .frame(width: 40, alignment: .leading)
+        PickerRow(title: "Bass") {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 4) {
                     Chip(title: "Root (\(chord.root.pretty))", isSelected: bass == nil, namespace: highlight, highlightID: "bass") {
@@ -525,8 +552,6 @@ struct BassPicker: View {
         }
     }
 }
-
-
 
 /// While checking in the Chords page: each chord tone lights up as it's heard, then what's
 /// missing or wrong, or a tick when the chord is right.

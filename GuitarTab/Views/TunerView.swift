@@ -20,7 +20,6 @@ struct TunerView: View {
                         .foregroundStyle(Theme.textSecondary)
                 }
                 Spacer()
-                InputBadge()
             }
             .padding(.top, 8)
 
