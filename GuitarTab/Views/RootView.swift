@@ -184,6 +184,7 @@ struct FavoritesSidebarSection: View {
     @Environment(Favorites.self) private var favorites
     let showChords: () -> Void
     @AppStorage("favoritesExpanded") private var expanded = true
+    @State private var confirmClear = false
 
     private let rowHeight: CGFloat = 30
 
@@ -243,6 +244,11 @@ struct FavoritesSidebarSection: View {
             .help(chord.displayName)
             .contextMenu {
                 Button("Remove from favorites", role: .destructive) { favorites.remove(f) }
+                Divider()
+                Button("Remove all favorites…", role: .destructive) { confirmClear = true }
+            }
+            .confirmationDialog("Remove all \(favorites.items.count) favorite chords?", isPresented: $confirmClear) {
+                Button("Remove all", role: .destructive) { favorites.removeAll() }
             }
         }
     }

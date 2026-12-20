@@ -40,6 +40,33 @@ final class Favorites {
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         items = defaults.data(forKey: Self.key).flatMap { try? JSONDecoder().decode([FavoriteChord].self, from: $0) } ?? []
+        // Testing aid: launch with `--demo-favorites N` to add N random chords and shapes.
+        let args = CommandLine.arguments
+        if let i = args.firstIndex(of: "--demo-favorites"), i + 1 < args.count, let n = Int(args[i + 1]) {
+            addRandom(n)
+        }
+    }
+
+    /// Adds random chords from every tier, each in one of its playable shapes.
+    func addRandom(_ count: Int, tuning: Tuning = .standard) {
+        var deck = LearnDeck(level: 0.5)
+        var added = 0
+        while added < count {
+            deck.level = Double.random(in: 0...1)
+            let chord = deck.next()
+            let shapes = VoicingGenerator.voicings(for: chord, tuning: tuning)
+            guard !shapes.isEmpty else { continue }
+            let f = FavoriteChord(chord: chord, voicing: shapes[deck.voicingIndex(count: shapes.count)])
+            guard !items.contains(f) else { continue }
+            items.append(f)
+            added += 1
+        }
+        save()
+    }
+
+    func removeAll() {
+        items = []
+        save()
     }
 
     func contains(_ chord: Chord, _ voicing: Voicing?) -> Bool {
