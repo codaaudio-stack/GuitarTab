@@ -10,6 +10,7 @@ enum ChordDisplayMode: String, CaseIterable, Identifiable {
 /// Browse any chord: pick a root and a chord type, see every way to play it.
 struct ChordBrowserView: View {
     @Environment(AppSettings.self) private var settings
+    @Environment(Favorites.self) private var favorites
 
     @State private var root = PitchClass(1)
     /// Lowest note when it isn't the root (inversions and slash chords).
@@ -18,6 +19,9 @@ struct ChordBrowserView: View {
     @State private var displayMode: ChordDisplayMode = .fretboard
     @State private var voicings: [Voicing] = []
     @State private var selected = 0
+    /// Set when opening a favorite: the bass to keep through the root change, and the shape to select.
+    @State private var keepBass: PitchClass?? = nil
+    @State private var pendingFrets: [Int?]?
 
     @Namespace private var rootHighlight
     @Namespace private var typeHighlight
@@ -48,6 +52,8 @@ struct ChordBrowserView: View {
                         .pickerStyle(.segmented)
                         .labelsHidden()
                         .frame(width: 220)
+                        HeartButton(on: favorites.contains(chord, voicing)) { favorites.toggle(chord, voicing) }
+                            .help("Favorite this chord in this shape")
                         Spacer(minLength: 0)
                     }
                 }
@@ -66,6 +72,9 @@ struct ChordBrowserView: View {
             VoicingStrip(voicings: voicings, selected: $selected)
 
             VStack(spacing: 12) {
+                if !favorites.items.isEmpty {
+                    FavoritesRow(current: FavoriteChord(chord: chord, voicing: voicing), open: open)
+                }
                 RootPicker(root: $root, style: settings.accidentalStyle, namespace: rootHighlight)
                 TypePicker(chordType: $chordType, namespace: typeHighlight)
                 BassPicker(chord: chord, bass: $bass, style: settings.accidentalStyle)
@@ -77,7 +86,9 @@ struct ChordBrowserView: View {
         .padding(.horizontal, 28)
         .padding(.bottom, 20)
         .task(id: voicingKey) { await loadVoicings() }
-        .onChange(of: root) { _, _ in bass = nil }
+        .onChange(of: root) { _, _ in
+            if let k = keepBass { bass = k; keepBass = nil } else { bass = nil }
+        }
         .onKeyPress(.leftArrow) { step(-1); return .handled }
         .onKeyPress(.rightArrow) { step(1); return .handled }
         .focusable()
@@ -124,7 +135,23 @@ struct ChordBrowserView: View {
         guard !Task.isCancelled else { return }
         withAnimation(.spring(response: 0.4, dampingFraction: 0.85)) {
             voicings = result
-            selected = 0
+            selected = pendingFrets.flatMap { f in result.firstIndex { $0.frets == f } } ?? 0
+            pendingFrets = nil
+        }
+    }
+
+    /// Shows a favorite: its root, type, bass and the saved shape.
+    private func open(_ f: FavoriteChord) {
+        guard let c = f.chord(style: settings.accidentalStyle) else { return }
+        let newBass = c.bass?.pitchClass
+        if c.root.pitchClass != root { keepBass = .some(newBass) }
+        root = c.root.pitchClass
+        chordType = c.type
+        bass = newBass
+        if let frets = f.frets, let i = voicings.firstIndex(where: { $0.frets == frets }), c.id == chord.id {
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) { selected = i }
+        } else {
+            pendingFrets = f.frets
         }
     }
 }
@@ -444,5 +471,40 @@ struct BassPicker: View {
                 .padding(.vertical, 2)
             }
         }
+    }
+}
+
+
+/// The player's hearted chords, newest first. Click one to open it; right-click to remove.
+struct FavoritesRow: View {
+    @Environment(AppSettings.self) private var settings
+    @Environment(Favorites.self) private var favorites
+    let current: FavoriteChord
+    let open: (FavoriteChord) -> Void
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Label("Favorites", systemImage: "heart.fill")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(Theme.third)
+                .frame(width: 92, alignment: .leading)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(favorites.items) { f in
+                        if let chord = f.chord(style: settings.accidentalStyle) {
+                            Chip(title: chord.prettySymbol + (f.frets.map { "  " + shape($0) } ?? ""),
+                                 isSelected: f == current) { open(f) }
+                                .contextMenu {
+                                    Button("Remove from favorites", role: .destructive) { favorites.remove(f) }
+                                }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func shape(_ frets: [Int?]) -> String {
+        frets.map { $0.map(String.init) ?? "x" }.joined(separator: frets.contains { ($0 ?? 0) > 9 } ? "-" : "")
     }
 }

@@ -6,6 +6,7 @@ import GuitarKit
 struct LearnView: View {
     @Environment(AppSettings.self) private var settings
     @Environment(AudioMonitor.self) private var audio
+    @Environment(Favorites.self) private var favorites
 
     @State private var deck = LearnDeck(level: 0.15)
     @State private var chord: Chord?
@@ -16,6 +17,8 @@ struct LearnView: View {
     @State private var revealed = false
     @State private var stats = LearnStats()
     @State private var celebrating = false
+    /// The chord before this one, with the shape it was shown in.
+    @State private var previous: (chord: Chord, voicing: Voicing?)?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
@@ -40,7 +43,8 @@ struct LearnView: View {
                 MessagePanel(symbol: "exclamationmark.triangle", title: "Input unavailable", detail: message)
             default:
                 HStack(alignment: .top, spacing: 18) {
-                    ChordCard(chord: chord, state: audio.targetState, celebrating: celebrating, skip: skip)
+                    ChordCard(chord: chord, voicing: voicing, previous: previous, state: audio.targetState,
+                              celebrating: celebrating, skip: skip, goBack: goBack)
                         .frame(maxWidth: .infinity)
                         .frame(height: 250)
                     LearnControls(stats: stats)
@@ -79,6 +83,7 @@ struct LearnView: View {
             succeeded(after: audio.targetState.secondsToMatch)
         }
         .onKeyPress(.rightArrow) { skip(); return .handled }
+        .onKeyPress(.leftArrow) { goBack(); return .handled }
         .focusable()
         .focusEffectDisabled()
     }
@@ -120,16 +125,30 @@ struct LearnView: View {
     // MARK: Flow
 
     private func advance() {
-        celebrating = false
-        revealed = false
         deck.level = settings.learnLevel
         deck.style = settings.accidentalStyle
         let next = deck.next(after: chord)
+        if let chord { previous = (chord, voicing) }
+        show(next, voicing: nil)
+    }
+
+    /// Back to the chord before; the one on screen becomes the "previous" one.
+    private func goBack() {
+        guard let back = previous else { return }
+        previous = chord.map { ($0, voicing) }
+        stats.streak = 0
+        show(back.chord, voicing: back.voicing)
+    }
+
+    private func show(_ next: Chord, voicing shape: Voicing?) {
+        celebrating = false
+        revealed = false
         generation += 1
         let mine = generation
         chord = next
-        voicing = nil
+        voicing = shape
         targetGeneration = audio.setChordTarget(next)
+        if shape != nil { return }
         let tuning = settings.tuning
         Task {
             let found = await Task.detached(priority: .userInitiated) {
@@ -137,7 +156,7 @@ struct LearnView: View {
             }.value
             guard mine == generation else { return }
             // Some chords have no playable shape in a tuning; pick another.
-            guard !found.isEmpty else { advance(); return }
+            guard !found.isEmpty else { chord = nil; advance(); return }
             let index = deck.voicingIndex(count: found.count)
             withAnimation(.spring(response: 0.4, dampingFraction: 0.85)) { voicing = found[index] }
         }
@@ -177,10 +196,14 @@ struct LearnStats {
 
 private struct ChordCard: View {
     @Environment(AppSettings.self) private var settings
+    @Environment(Favorites.self) private var favorites
     let chord: Chord?
+    let voicing: Voicing?
+    let previous: (chord: Chord, voicing: Voicing?)?
     let state: ChordTargetTracker.State
     let celebrating: Bool
     let skip: () -> Void
+    let goBack: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -200,12 +223,30 @@ private struct ChordCard: View {
                             .lineLimit(1)
                         TierBadge(tier: chord.type.tier)
                     }
+                    HeartButton(on: favorites.contains(chord, voicing)) { favorites.toggle(chord, voicing) }
+                        .help("Favorite this chord and shape")
                     Spacer()
-                    Button(action: skip) {
-                        Label("Skip", systemImage: "forward.end")
+                    VStack(alignment: .trailing, spacing: 8) {
+                        Button(action: skip) {
+                            Label("Skip", systemImage: "forward.end")
+                                .frame(minWidth: 120)
+                        }
+                        .controlSize(.large)
+                        .help("Skip this chord (→)")
+                        if let previous {
+                            HStack(spacing: 6) {
+                                Button(action: goBack) {
+                                    Label("Previous: " + previous.chord.prettySymbol, systemImage: "backward.end")
+                                        .lineLimit(1)
+                                }
+                                .help("Go back to the chord before (←)")
+                                HeartButton(on: favorites.contains(previous.chord, previous.voicing), size: 15) {
+                                    favorites.toggle(previous.chord, previous.voicing)
+                                }
+                                .help("Favorite " + previous.chord.prettySymbol + " in the shape it was shown")
+                            }
+                        }
                     }
-                    .controlSize(.large)
-                    .help("Skip this chord (→)")
                 }
                 .animation(.spring(response: 0.35, dampingFraction: 0.8), value: chord.symbol)
 
@@ -261,6 +302,23 @@ private struct ChordCard: View {
                 .foregroundStyle(Theme.textSecondary)
                 .font(.system(size: 14, weight: .medium))
         }
+    }
+}
+
+struct HeartButton: View {
+    let on: Bool
+    var size: CGFloat = 20
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: on ? "heart.fill" : "heart")
+                .font(.system(size: size, weight: .semibold))
+                .foregroundStyle(on ? Theme.third : Theme.textTertiary)
+                .frame(width: size + 12, height: size + 12)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 }
 

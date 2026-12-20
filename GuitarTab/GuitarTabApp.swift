@@ -7,6 +7,7 @@ struct GuitarTabApp: App {
     @State private var settings: AppSettings
     @State private var audio: AudioMonitor
     @State private var tones: ToneLibrary
+    @State private var favorites = Favorites()
 
     init() {
         let settings = AppSettings()
@@ -27,6 +28,7 @@ struct GuitarTabApp: App {
                 .environment(settings)
                 .environment(audio)
                 .environment(tones)
+                .environment(favorites)
                 .onChange(of: listeningSettings) { audio.settingsChanged() }
                 .frame(minWidth: 1320, minHeight: 880)
                 .onChange(of: settings.appearance, initial: true) { _, mode in
