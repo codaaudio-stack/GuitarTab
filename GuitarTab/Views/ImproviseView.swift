@@ -595,8 +595,8 @@ private struct OptionsGrid: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             row("Basic", note: "Inside the key", items: session.basic)
-            row("Advanced", note: "Color, borrowed chords and surprises", items: session.advanced)
-            row("Inversions", note: "Another chord tone in the bass, for a smooth bass line", items: session.inversions)
+            row("Advanced", note: "Color, borrowed and surprises", items: session.advanced)
+            row("Inversions", note: "Another chord tone in the bass", items: session.inversions)
         }
         .padding(18)
         .glassPanel(cornerRadius: 22)
@@ -614,12 +614,15 @@ private struct OptionsGrid: View {
         }
     }
 
+    /// The row's title sits at its side, so the three rows of cards get the height.
     private func row(_ title: String, note: String, items: [ChordSuggestion]) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
+        HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 3) {
                 Text(title).font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.textPrimary)
                 Text(note).font(.system(size: 11)).foregroundStyle(Theme.textTertiary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
+            .frame(width: 84, alignment: .leading)
             HStack(spacing: 10) {
                 ForEach(0..<5, id: \.self) { i in
                     if items.indices.contains(i) {
@@ -632,7 +635,7 @@ private struct OptionsGrid: View {
                     }
                 }
             }
-            .frame(minHeight: 120, maxHeight: 200)
+            .frame(minHeight: 120, maxHeight: 210)
         }
         .opacity(session.options.isEmpty ? 0 : 1)
     }
@@ -649,10 +652,10 @@ private struct OptionCard: View {
     var body: some View {
         let chord = option.chord
         let voicing = session.voicing(for: chord)
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 3) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text(chord.prettySymbol)
-                    .font(.system(size: 20, weight: .bold))
+                    .font(.system(size: 19, weight: .bold))
                     .foregroundStyle(played ? Theme.fifth : Theme.textPrimary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
@@ -662,6 +665,10 @@ private struct OptionCard: View {
                     .foregroundStyle(Theme.textTertiary)
                     .lineLimit(1)
                 Spacer(minLength: 0)
+                if let voicing {
+                    FretPositionBadge(fret: MiniNeck.firstFret(of: voicing), size: 10.5)
+                        .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
+                }
                 if played {
                     Image(systemName: "checkmark.circle.fill")
                         .font(.system(size: 16, weight: .bold))
@@ -680,13 +687,15 @@ private struct OptionCard: View {
                 .truncationMode(.tail)
                 .help(option.reason)
             if let voicing {
-                MiniNeck(chord: chord, voicing: voicing)
+                MiniNeck(chord: chord, voicing: voicing, showsBadge: false)
                     .frame(maxHeight: .infinity)
+                    .padding(.top, 3)
             } else {
                 ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .padding(12)
+        .padding(.horizontal, 11)
+        .padding(.vertical, 9)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(RoundedRectangle(cornerRadius: 14, style: .continuous)
             .fill(played ? Theme.fifth.opacity(0.16) : Theme.control))
@@ -704,12 +713,16 @@ struct MiniNeck: View {
     let voicing: Voicing
     /// Frets shown.
     var span = 5
+    /// The yellow starting-fret badge under the neck. Idea cards show it in their title line
+    /// instead, so the neck gets the height.
+    var showsBadge = true
 
-    private var firstFret: Int {
+    static func firstFret(of voicing: Voicing, span: Int = 5) -> Int {
         let fretted = voicing.frets.compactMap { $0 }.filter { $0 > 0 }
         guard let high = fretted.max() else { return 1 }
         return high <= span ? 1 : max(1, fretted.min() ?? 1)
     }
+    private var firstFret: Int { Self.firstFret(of: voicing, span: span) }
 
     var body: some View {
         let tuning = settings.tuning
@@ -721,7 +734,7 @@ struct MiniNeck: View {
         let barres = settings.labelStyle == .fingers ? voicing.barres.filter { $0.finger == 1 } : []
         GeometryReader { geo in
             let strings = tuning.stringCount
-            let gutter: CGFloat = 18, bottom: CGFloat = 19, top: CGFloat = 2
+            let gutter: CGFloat = 18, bottom: CGFloat = showsBadge ? 19 : 3, top: CGFloat = 2
             let board = CGRect(x: gutter, y: top, width: geo.size.width - gutter - 4, height: geo.size.height - top - bottom)
             let spacing = board.height / CGFloat(strings)
             let fretW = board.width / CGFloat(span)
@@ -761,7 +774,7 @@ struct MiniNeck: View {
                             .position(x: mirror(board.minX - 9), y: y(s))
                     }
                 }
-                if first >= 1 {
+                if showsBadge {
                     FretPositionBadge(fret: first, size: 11)
                         .position(x: mirror(board.minX + fretW * 0.5), y: board.maxY + 10)
                 }
