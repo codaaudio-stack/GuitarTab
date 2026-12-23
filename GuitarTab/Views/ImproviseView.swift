@@ -667,7 +667,7 @@ struct MiniNeck: View {
         let barres = settings.labelStyle == .fingers ? voicing.barres.filter { $0.finger == 1 } : []
         GeometryReader { geo in
             let strings = tuning.stringCount
-            let gutter: CGFloat = 18, bottom: CGFloat = 12, top: CGFloat = 2
+            let gutter: CGFloat = 18, bottom: CGFloat = 19, top: CGFloat = 2
             let board = CGRect(x: gutter, y: top, width: geo.size.width - gutter - 4, height: geo.size.height - top - bottom)
             let spacing = board.height / CGFloat(strings)
             let fretW = board.width / CGFloat(span)
@@ -707,10 +707,8 @@ struct MiniNeck: View {
                     }
                 }
                 if first > 1 {
-                    Text("\(first)fr")
-                        .font(.system(size: 9.5, weight: .semibold).monospacedDigit())
-                        .foregroundStyle(Theme.textSecondary)
-                        .position(x: mirror(board.minX + fretW * 0.5), y: board.maxY + 8)
+                    FretPositionBadge(fret: first, size: 11)
+                        .position(x: mirror(board.minX + fretW * 0.5), y: board.maxY + 10)
                 }
                 ForEach(barres) { barre in
                     Capsule()

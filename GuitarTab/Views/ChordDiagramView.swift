@@ -57,10 +57,8 @@ struct ChordDiagramView: View {
                 }
 
                 if startFret > 1 {
-                    Text("\(startFret)fr")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(Theme.textSecondary)
-                        .position(x: leftHanded ? labelWidth + gridWidth + 14 : 12, y: rowCenter(startFret))
+                    FretPositionBadge(fret: startFret, size: 10.5)
+                        .position(x: leftHanded ? labelWidth + gridWidth + 16 : 14, y: rowCenter(startFret))
                 }
 
                 ForEach(voicing.barres) { barre in
@@ -136,5 +134,22 @@ enum ChordMarkers {
                               finger: style == .fingers && fret > 0 ? voicing.fingers[string] : nil,
                               isOpen: fret == 0)
         }
+    }
+}
+
+/// The fret a shape starts at ("5fr"), in bright yellow so where to play stands out.
+struct FretPositionBadge: View {
+    let fret: Int
+    var size: CGFloat = 11
+
+    var body: some View {
+        Text("\(fret)fr")
+            .font(.system(size: size, weight: .heavy).monospacedDigit())
+            .foregroundStyle(Color(hex: 0x1A1400))
+            .padding(.horizontal, size * 0.4)
+            .padding(.vertical, size * 0.12)
+            .background(Capsule().fill(Color(hex: 0xFFD60A)))
+            .fixedSize()
+            .help("This shape starts at fret \(fret)")
     }
 }
