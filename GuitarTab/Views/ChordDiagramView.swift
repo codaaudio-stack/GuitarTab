@@ -19,9 +19,12 @@ struct ChordDiagramView: View {
     var body: some View {
         GeometryReader { geo in
             let strings = tuning.stringCount
-            let labelWidth: CGFloat = 26
             let topSpace: CGFloat = 26
             let bottomSpace: CGFloat = 22
+            // Room at the side for the fret badge ("12fr") clear of a dot on the outer string.
+            let roughDot = min((geo.size.width - 60) / CGFloat(strings - 1),
+                               (geo.size.height - topSpace - bottomSpace) / CGFloat(visibleFrets)) * 0.78
+            let labelWidth: CGFloat = 32 + max(0, roughDot) / 2
             let gridWidth = geo.size.width - labelWidth * 2
             let gridHeight = geo.size.height - topSpace - bottomSpace
             let colSpacing = gridWidth / CGFloat(strings - 1)
@@ -58,8 +61,11 @@ struct ChordDiagramView: View {
 
                 // The starting fret, always shown (1fr too), so a shape's place is clear at a glance.
                 if startFret >= 1 {
+                    let room = max(24, labelWidth - dot / 2 - 3)
                     FretPositionBadge(fret: startFret, size: 10.5)
-                        .position(x: leftHanded ? labelWidth + gridWidth + 19 : 11, y: rowCenter(startFret))
+                        .fixedSize()
+                        .frame(width: room, alignment: leftHanded ? .leading : .trailing)
+                        .position(x: leftHanded ? geo.size.width - room / 2 : room / 2, y: rowCenter(startFret))
                 }
 
                 ForEach(voicing.barres) { barre in

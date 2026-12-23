@@ -204,7 +204,16 @@ final class ImproviseTests: XCTestCase {
             XCTAssertEqual(inv.count, 5)
             XCTAssertEqual(Set(inv.map(\.chord.id)).count, 5)
             XCTAssertTrue(inv.allSatisfy { $0.chord.bassPitch != $0.chord.root.pitchClass })
-            XCTAssertTrue(inv.allSatisfy { r.key.scale.isSuperset(of: $0.chord.pitchClasses) })
+            
+            // Nothing shown twice in another bass, or with the same notes; no advanced idea
+            // inside a basic one or the other way round.
+            let all = r.basic + r.advanced + inv
+            for i in all.indices { for j in all.indices where j > i {
+                let a = all[i].chord, b = all[j].chord
+                XCTAssertFalse(a.root.pitchClass == b.root.pitchClass && a.type.id == b.type.id, "\(a.symbol) vs \(b.symbol)")
+                XCTAssertNotEqual(a.pitchClasses, b.pitchClasses, "\(a.symbol) vs \(b.symbol)")
+            } }
+            for a in r.basic { for b in r.advanced { XCTAssertFalse(Improviser.tooClose(a.chord, b.chord), "\(a.chord.symbol) vs \(b.chord.symbol)") } }
         }
     }
 

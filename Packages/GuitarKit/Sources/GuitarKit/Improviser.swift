@@ -125,7 +125,7 @@ public enum Improviser {
                 let s = pool[g].remove(at: i)
                 let same = advanced.contains { $0.chord.root.pitchClass == s.chord.root.pitchClass && $0.chord.type == s.chord.type }
                 let isPlayed = s.chord.root.pitchClass == chord.root.pitchClass && s.chord.type == chord.type
-                let isBasic = basic.contains { $0.chord.root.pitchClass == s.chord.root.pitchClass && $0.chord.type == s.chord.type }
+                let isBasic = basic.contains { tooClose($0.chord, s.chord) } || advanced.contains { tooClose($0.chord, s.chord) }
                 if !same && !isPlayed && !isBasic && !isRecent(s.chord) { advanced.append(s) }
             }
             round += 1
@@ -133,64 +133,97 @@ public enum Improviser {
         return (key, basic, advanced)
     }
 
-    /// Inversions: chords of the key with their 3rd, 5th or 7th in the bass, picked so the
-    /// bass moves smoothly from the chord just played (a step, or staying put), as in a
-    /// walking bass line: C, then G/B, then Am. Ideas already shown as basic or advanced, and
-    /// the chords just played, are left out.
+    /// Inversions: chords with their 3rd, 5th or 7th in the bass, picked so the bass moves
+    /// smoothly from the chord just played (a step, or staying put), as in a walking bass line:
+    /// C, then G/B, then Am. From the key's own chords, secondary dominants (D7/F♯ leading to G)
+    /// and borrowed chords. Nothing too close to an idea already shown (no B/D♯ beside B),
+    /// and not the chords just played.
     public static func inversions(after chord: Chord, history: [Chord], variation: Int = 0, count: Int = 5, excluding shown: [ChordSuggestion] = []) -> [ChordSuggestion] {
         let key = guessKey(history.isEmpty ? [chord] : history) ?? MusicalKey(tonic: chord.root.pitchClass, isMinor: isMinorish(chord))
         let style = key.style
         let recent = Array(history.suffix(2)) + [chord]
-        func same(_ a: Chord, _ b: Chord) -> Bool {
-            a.root.pitchClass == b.root.pitchClass && a.type.id == b.type.id && a.bassPitch == b.bassPitch
-        }
+        func same(_ a: Chord, _ b: Chord) -> Bool { a.root.pitchClass == b.root.pitchClass && a.type.id == b.type.id }
         let from = chord.bassPitch
-        var scored: [(score: Double, idea: ChordSuggestion)] = []
+        // Chords to invert: (chord, numeral without figures, the 6/4 allowed, extra cost, suffix).
+        var bases: [(chord: Chord, numeral: String, sixFour: Bool, cost: Double, of: String)] = []
         for degree in 1...7 {
-            for seventh in [false, true] {
-                // Sevenths in inversion: the dominant and the ii (V6/5, V4/3, V4/2, ii6/5).
-                if seventh && !(degree == 5 || degree == 2) { continue }
-                guard let s = diatonic(key, degree, seventh: seventh, style: style) else { continue }
-                let tones = s.chord.type.intervals.map { s.chord.root.pitchClass + $0.semitones }
-                let figures = seventh ? ["6/5", "4/3", "4/2"] : ["6", "6/4"]
-                for (i, figure) in figures.enumerated() where i + 1 < tones.count {
-                    let bass = tones[i + 1]
-                    // The diminished triad only in first inversion (vii°6); second inversion
-                    // only on I, IV and V, where it's common (cadential, pedal and passing 6/4).
-                    if s.chord.type.id == "dim" && i > 0 { continue }
-                    if !seventh && i == 1 && ![1, 4, 5].contains(degree) { continue }
-                    let idea = s.chord.withBass(bass, style: style)
-                    if recent.contains(where: { same($0, idea) }) || shown.contains(where: { same($0.chord, idea) }) { continue }
-                    let step = min(bass.semitones(above: from), from.semitones(above: bass))
-                    let name = bass.spelled(style).description.replacingOccurrences(of: "#", with: "♯")
-                        .replacingOccurrences(of: "b", with: "♭")
-                    let move: String
-                    switch step {
-                    case 0: move = "the bass stays on \(name)"
-                    case 1, 2: move = "the bass steps \(bass.semitones(above: from) <= 2 ? "up" : "down") to \(name)"
-                    case 3, 4: move = "the bass moves a third to \(name)"
-                    default: move = "the bass leaps to \(name)"
-                    }
-                    let base = s.numeral.hasSuffix("7") ? String(s.numeral.dropLast()) : s.numeral
-                    var score = [0: 1.0, 1: 0.0, 2: 0.2, 3: 1.2, 4: 1.4][step] ?? 2.5
-                    if i == 1 && !seventh { score += 0.6 }      // 6/4 chords are the spice
-                    if seventh { score += 0.3 }
-                    scored.append((score, ChordSuggestion(chord: idea, numeral: base + figure, reason: move, advanced: true)))
+            if let s = diatonic(key, degree, seventh: false, style: style) {
+                bases.append((s.chord, s.numeral, [1, 4, 5].contains(degree), 0, ""))
+            }
+            if let s = diatonic(key, degree, seventh: true, style: style) {
+                var n = s.numeral
+                for suffix in ["maj7", "7"] where n.hasSuffix(suffix) { n = String(n.dropLast(suffix.count)); break }
+                bases.append((s.chord, n, false, degree == 5 || degree == 2 ? 0.3 : 0.6, ""))
+            }
+        }
+        let names = ["I", "ii", "iii", "IV", "V", "vi", "vii"]
+        for target in 2...6 {
+            let t = key.tonic + key.steps[target - 1]
+            let of = "/" + (key.isMinor ? ["i", "ii", "III", "iv", "v", "VI", "VII"] : names)[target - 1]
+            bases.append((Chord(root: t + 7, type: .named("7"), style: style), "V", false, 0.5, of))
+            bases.append((Chord(root: t + 7, type: .named("maj"), style: style), "V", false, 0.6, of))
+        }
+        if !key.isMinor {
+            // Borrowed from the minor key: spelled with flats (B♭/D, not A♯/C𝄪).
+            bases.append((Chord(root: key.tonic + 5, type: .named("m"), style: .flats), "iv", false, 0.6, ""))
+            bases.append((Chord(root: key.tonic + 10, type: .named("maj"), style: .flats), "♭VII", false, 0.7, ""))
+            bases.append((Chord(root: key.tonic + 8, type: .named("maj"), style: .flats), "♭VI", false, 0.7, ""))
+        }
+        var scored: [(score: Double, idea: ChordSuggestion)] = []
+        for b in bases {
+            let tones = b.chord.type.intervals.map { b.chord.root.pitchClass + $0.semitones }
+            let seventh = tones.count >= 4
+            let figures = seventh ? ["6/5", "4/3", "4/2"] : ["6", "6/4"]
+            for (i, figure) in figures.enumerated() where i + 1 < tones.count {
+                if b.chord.type.id == "dim" && i > 0 { continue }
+                if !seventh && i == 1 && !b.sixFour { continue }
+                let bass = tones[i + 1]
+                var idea = b.chord.withBass(bass, style: style)
+                // No double sharps or flats: A♯/C𝄪 reads better as B♭/D.
+                if idea.notes.contains(where: { ["##", "bb"].contains(where: $0.description.contains) }) {
+                    let other: AccidentalStyle = style == .flats ? .sharps : .flats
+                    idea = Chord(root: b.chord.root.pitchClass, type: b.chord.type, style: other).withBass(bass, style: other)
                 }
+                if recent.contains(where: { tooClose($0, idea) }) { continue }
+                // The same chord or the same notes as an idea shown: never. Notes inside
+                // another idea's: only if nothing better is left.
+                if shown.contains(where: { same($0.chord, idea) || $0.chord.pitchClasses == idea.pitchClasses }) { continue }
+                let crowded = shown.contains { tooClose($0.chord, idea) }
+                let step = min(bass.semitones(above: from), from.semitones(above: bass))
+                let name = (idea.bass ?? bass.spelled(style)).description.replacingOccurrences(of: "#", with: "♯")
+                    .replacingOccurrences(of: "b", with: "♭")
+                let move: String
+                switch step {
+                case 0: move = "the bass stays on \(name)"
+                case 1, 2: move = "the bass steps \(bass.semitones(above: from) <= 2 ? "up" : "down") to \(name)"
+                case 3, 4: move = "the bass moves a third to \(name)"
+                default: move = "the bass leaps to \(name)"
+                }
+                var score = ([0: 1.0, 1: 0.0, 2: 0.2, 3: 1.2, 4: 1.4][step] ?? 2.5) + b.cost
+                if i == 1 && !seventh { score += 0.6 }      // 6/4 chords are the spice
+                if crowded { score += 10 }
+                scored.append((score, ChordSuggestion(chord: idea, numeral: b.numeral + figure + b.of, reason: move, advanced: true)))
             }
         }
         scored.sort { $0.score < $1.score }
-        // Variety: the best few, turned by More ideas, one per chord.
-        let pool = Array(scored.prefix(max(count * 2, 8)))
-        var picked: [ChordSuggestion] = []
-        for k in 0..<pool.count where picked.count < count {
-            let s = pool[(k + variation * 2) % pool.count].idea
-            if !picked.contains(where: { $0.chord.root.pitchClass == s.chord.root.pitchClass && $0.chord.type.id == s.chord.type.id }) { picked.append(s) }
+        // Variety: the best few, turned by More ideas, none too close to another.
+        let pool = Array(scored.filter { $0.score < 10 }.prefix(max(count * 2, 8)))
+        var picked: [(score: Double, idea: ChordSuggestion)] = []
+        for k in 0..<pool.count where picked.count < count && !pool.isEmpty {
+            let s = pool[(k + variation * 2) % pool.count]
+            if !picked.contains(where: { tooClose($0.idea.chord, s.idea.chord) }) { picked.append(s) }
         }
-        for s in scored.map(\.idea) where picked.count < count && !picked.contains(where: { same($0.chord, s.chord) }) { picked.append(s) }
-        return picked.sorted { a, b in
-            (scored.first { same($0.idea.chord, a.chord) }?.score ?? 0) < (scored.first { same($0.idea.chord, b.chord) }?.score ?? 0)
-        }
+        for s in scored where picked.count < count && !picked.contains(where: { tooClose($0.idea.chord, s.idea.chord) }) { picked.append(s) }
+        return picked.sorted { $0.score < $1.score }.map(\.idea)
+    }
+
+    /// Two ideas too alike to show together, because one is easily heard as the other: the
+    /// same chord with another bass (B and B/D♯), or one's notes inside the other's
+    /// (B and B7/D♯, C and Am7/C, C and Cmaj9).
+    public static func tooClose(_ a: Chord, _ b: Chord) -> Bool {
+        if a.root.pitchClass == b.root.pitchClass && a.type.id == b.type.id { return true }
+        let x = a.pitchClasses, y = b.pitchClasses
+        return x.isSubset(of: y) || y.isSubset(of: x)
     }
 
     /// Common next degrees from each degree, with the reason, best first.

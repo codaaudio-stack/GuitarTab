@@ -226,6 +226,8 @@ struct NoteDot: View {
     let marker: FretMarker
     let diameter: CGFloat
     var palette: FretboardPalette = .maple
+    /// The finger number or note name, as a share of the dot.
+    var labelScale: CGFloat = 0.42
 
     private var color: Color {
         if let finger = marker.finger, (1...4).contains(finger) { return palette.fingers[finger - 1] }
@@ -247,7 +249,7 @@ struct NoteDot: View {
                 Circle().strokeBorder(marker.isRoot ? palette.rootRing : palette.dotStroke, lineWidth: marker.isRoot ? 2 : 1)
             }
             Text(marker.label)
-                .font(.system(size: diameter * 0.42, weight: .bold))
+                .font(.system(size: diameter * labelScale, weight: .bold))
                 .foregroundStyle(marker.isOpen ? color : textColor)
                 .minimumScaleFactor(0.5)
                 .lineLimit(1)

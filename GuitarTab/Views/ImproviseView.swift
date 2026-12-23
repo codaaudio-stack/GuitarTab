@@ -20,7 +20,7 @@ struct ImproviseView: View {
                     Text("Improvise")
                         .font(.system(size: 30, weight: .bold))
                         .foregroundStyle(Theme.textPrimary)
-                    Text("Play a chord, then any of the 15 ideas below. The one you play becomes your new chord.")
+                    Text("Play a chord, then any of the \(session.ideaCount) ideas below. The one you play becomes your new chord.")
                         .font(.system(size: 13))
                         .foregroundStyle(Theme.textSecondary)
                 }
@@ -94,6 +94,7 @@ struct ImproviseView: View {
                 }
             }
         }
+        .onChange(of: session.showInversions) { _, _ in loadShapes() }
         .onChange(of: settings.tuningID) { _, _ in
             session.openNotes = settings.tuning.openNotes
             session.voicings = [:]
@@ -187,6 +188,14 @@ final class ImproviseSession {
     /// Chords of the key with another chord tone in the bass, for a smooth bass line.
     private(set) var inversions: [ChordSuggestion] = []
     var options: [ChordSuggestion] { basic + advanced + inversions }
+    /// The third row of ideas, inversions. On by default; a switch turns it off (two rows).
+    var showInversions = UserDefaults.standard.object(forKey: "improviseInversions") as? Bool ?? true {
+        didSet {
+            UserDefaults.standard.set(showInversions, forKey: "improviseInversions")
+            refresh()
+        }
+    }
+    var ideaCount: Int { showInversions ? 15 : 10 }
     /// Which ideas come up; More ideas turns it.
     private var variation = 0
     /// The idea just played, lit green while it moves up.
@@ -354,7 +363,7 @@ final class ImproviseSession {
         key = result.key
         basic = result.basic
         advanced = result.advanced
-        inversions = Improviser.inversions(after: chord, history: path, variation: variation, excluding: basic + advanced)
+        inversions = showInversions ? Improviser.inversions(after: chord, history: path, variation: variation, excluding: basic + advanced) : []
         shownAt = Date()
         // Shapes for the new ideas are spread around the neck.
         for o in options {
@@ -511,7 +520,7 @@ private struct CurrentChordCard: View {
                     .buttonStyle(CardActionStyle())
                     .keyboardShortcut(.rightArrow, modifiers: [])
                     .disabled(session.current == nil)
-                    .help("Fifteen different ideas for this chord (→)")
+                    .help("\(session.ideaCount) different ideas for this chord (→)")
                 }
                 if let chord = session.current, let voicing = session.voicing(for: chord) {
                     MiniNeck(chord: chord, voicing: voicing)
@@ -538,7 +547,7 @@ private struct CurrentChordCard: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.85)
         } else {
-            Label(session.current == nil ? "Listening for your first chord" : "Listening for one of the 15 ideas",
+            Label(session.current == nil ? "Listening for your first chord" : "Listening for one of the \(session.ideaCount) ideas",
                   systemImage: "waveform")
                 .foregroundStyle(Theme.textSecondary)
                 .font(.system(size: 13.5, weight: .medium))
@@ -596,7 +605,9 @@ private struct OptionsGrid: View {
         VStack(alignment: .leading, spacing: 10) {
             row("Basic", note: "Inside the key", items: session.basic)
             row("Advanced", note: "Color, borrowed and surprises", items: session.advanced)
-            row("Inversions", note: "Another chord tone in the bass", items: session.inversions)
+            if session.showInversions {
+                row("Inversions", note: "Another chord tone in the bass", items: session.inversions)
+            }
         }
         .padding(18)
         .glassPanel(cornerRadius: 22)
@@ -606,7 +617,7 @@ private struct OptionsGrid: View {
                     Image(systemName: "sparkles")
                         .font(.system(size: 26, weight: .light))
                         .foregroundStyle(Theme.accent)
-                    Text("Fifteen ideas appear here after your first chord")
+                    Text("\(session.ideaCount) ideas appear here after your first chord")
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(Theme.textSecondary)
                 }
@@ -743,7 +754,7 @@ struct MiniNeck: View {
             let board = CGRect(x: gutter, y: top, width: geo.size.width - gutter - 4, height: geo.size.height - top - bottom)
             let spacing = board.height / CGFloat(strings)
             let fretW = board.width / CGFloat(span)
-            let dot = min(spacing * 1.0, fretW * 0.7, 24)
+            let dot = min(spacing * 1.08, fretW * 0.72, 26)
             let mirror: (CGFloat) -> CGFloat = { left ? geo.size.width - $0 : $0 }
             let y: (Int) -> CGFloat = { s in board.minY + spacing * (CGFloat(strings - 1 - s) + 0.5) }
             let x: (Int) -> CGFloat = { f in
@@ -790,7 +801,7 @@ struct MiniNeck: View {
                         .position(x: x(barre.fret), y: (y(barre.fromString) + y(barre.toString)) / 2)
                 }
                 ForEach(markers) { m in
-                    NoteDot(marker: m, diameter: m.isOpen ? dot * 0.8 : dot, palette: palette)
+                    NoteDot(marker: m, diameter: m.isOpen ? dot * 0.8 : dot, palette: palette, labelScale: 0.62)
                         .position(x: x(m.fret), y: y(m.string))
                 }
             }
@@ -824,14 +835,23 @@ private struct ImproviseControls: View {
                          note: "last 20")
                     .help("Time from new ideas appearing to playing one")
             }
-            Button(action: startFresh) {
-                Label("Start fresh", systemImage: "arrow.counterclockwise")
-                    .font(.system(size: 12, weight: .semibold))
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 30)
+            HStack(spacing: 10) {
+                Button(action: startFresh) {
+                    Label("Start fresh", systemImage: "arrow.counterclockwise")
+                        .font(.system(size: 12, weight: .semibold))
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 30)
+                }
+                .buttonStyle(CardActionStyle())
+                .help("Clear your chord; the next chord you play starts a new run")
+                Toggle(isOn: $session.showInversions) {
+                    Text("Inversions").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.textSecondary)
+                }
+                .toggleStyle(.switch)
+                .controlSize(.small)
+                .fixedSize()
+                .help("Show a third row of ideas: inversions, with another chord tone in the bass")
             }
-            .buttonStyle(CardActionStyle())
-            .help("Clear your chord; the next chord you play starts a new run")
             Spacer(minLength: 0)
         }
         .padding(18)
