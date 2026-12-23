@@ -658,12 +658,17 @@ private struct OptionCard: View {
                     .font(.system(size: 19, weight: .bold))
                     .foregroundStyle(played ? Theme.fifth : Theme.textPrimary)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.6)
+                    .minimumScaleFactor(0.75)
+                    .layoutPriority(1)
                     .matchedGeometryEffect(id: "symbol-" + chord.id, in: moves)
-                Text(option.numeral)
-                    .font(.system(size: 11.5, weight: .semibold))
-                    .foregroundStyle(Theme.textTertiary)
-                    .lineLimit(1)
+                // The numeral gives way first when the name is long (Cmaj7♯11).
+                ViewThatFits(in: .horizontal) {
+                    Text(option.numeral)
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(Theme.textTertiary)
+                        .lineLimit(1)
+                    Color.clear.frame(width: 0, height: 0)
+                }
                 Spacer(minLength: 0)
                 if let voicing {
                     FretPositionBadge(fret: MiniNeck.firstFret(of: voicing), size: 10.5)

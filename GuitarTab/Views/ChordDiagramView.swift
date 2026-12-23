@@ -59,7 +59,7 @@ struct ChordDiagramView: View {
                 // The starting fret, always shown (1fr too), so a shape's place is clear at a glance.
                 if startFret >= 1 {
                     FretPositionBadge(fret: startFret, size: 10.5)
-                        .position(x: leftHanded ? labelWidth + gridWidth + 16 : 14, y: rowCenter(startFret))
+                        .position(x: leftHanded ? labelWidth + gridWidth + 19 : 11, y: rowCenter(startFret))
                 }
 
                 ForEach(voicing.barres) { barre in
