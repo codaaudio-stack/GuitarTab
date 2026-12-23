@@ -286,7 +286,7 @@ public enum Improviser {
             ]
         }
         return [
-            ChordSuggestion(chord: Chord(root: t + 5, type: .named("m"), style: style), numeral: "iv", reason: "borrowed from \(other), bittersweet", advanced: true),
+            ChordSuggestion(chord: Chord(root: t + 5, type: .named("m"), style: style), numeral: "iv", reason: "borrowed, bittersweet", advanced: true),
             ChordSuggestion(chord: Chord(root: t + 10, type: .named("maj"), style: style), numeral: "♭VII", reason: "rock-style borrowed chord", advanced: true),
             ChordSuggestion(chord: Chord(root: t + 8, type: .named("maj"), style: style), numeral: "♭VI", reason: "epic, borrowed from \(other)", advanced: true),
             ChordSuggestion(chord: Chord(root: t + 3, type: .named("maj"), style: style), numeral: "♭III", reason: "borrowed, a bold shift", advanced: true),
