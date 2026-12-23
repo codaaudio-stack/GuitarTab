@@ -13,6 +13,9 @@ public final class ChordFollower: @unchecked Sendable {
         public var notes: [Int] = []
         /// Goes up when the same strum's name is refined (more strings rang in).
         public var revision = 0
+        /// Set once the strum has rung for `lateTime`: `notes` were then told from overtones
+        /// by how they faded, and `chord` is final for this strum.
+        public var settled = false
         public init() {}
     }
 
@@ -36,6 +39,24 @@ public final class ChordFollower: @unchecked Sendable {
     /// How long after naming a chord its notes keep being refined.
     public var refineTime = 0.4
     private var shapeFrames: [PolyphonicFrame] = []
+    /// How long after naming a chord to look again at which notes ring on. An overtone dies
+    /// with its string; a played string rings on: a high E's F♯ is a twelfth above the A
+    /// string's B, and only time tells them apart.
+    public var lateTime = 0.6
+    /// A note a twelfth or octave above a heard note counts as played if it keeps this many
+    /// times more of its attack than that note does.
+    public var outlast: Float = 1.3
+    private var timed: [(Double, PolyphonicFrame)] = []
+    private var track: [(Double, PolyphonicFrame)] = []
+    private var lateDone = true
+    /// Nothing above the high E's 12th fret is added late: up there it's a harmonic.
+    static let highest = 76
+    /// A note left out at the attack, or heard only once the strum rings, must be this clear
+    /// (relative to the loudest note then) to be added.
+    static let newTone: Float = 0.3
+    static let lateOnly: Float = 0.3
+    /// The root must have been this clear at the attack: an overtone E read as Em isn't built on.
+    static let rootFloor: Float = 0.3
     public var debug = false
     private var armedAt: Double = 0
     private var chords: [String: Chord] = [:]
@@ -149,12 +170,12 @@ public final class ChordFollower: @unchecked Sendable {
         if let lowestNote { self.lowestNote = lowestNote }
         let sequence = state.sequence
         state = State(); state.sequence = sequence
-        armed = true; armedAt = 0; quietest = .infinity; recent = []; frames = []; chords = [:]
+        armed = true; armedAt = 0; quietest = .infinity; recent = []; frames = []; chords = [:]; timed = []; track = []; lateDone = true
     }
 
     public func reset() {
         lock.lock(); defer { lock.unlock() }
-        state = State(); armed = true; armedAt = 0; quietest = .infinity; recent = []; frames = []; chords = [:]
+        state = State(); armed = true; armedAt = 0; quietest = .infinity; recent = []; frames = []; chords = [:]; timed = []; track = []; lateDone = true
     }
 
     public func process(_ frame: PolyphonicFrame, time: Double) {
@@ -163,8 +184,12 @@ public final class ChordFollower: @unchecked Sendable {
         // A new strum: the level jumps well above the quietest point since the last chord.
         if !armed {
             if frame.level > max(quietest * 2, 1e-4) {
-                armed = true; recent = []; frames = []; armedAt = time; shapeFrames = []
+                armed = true; recent = []; frames = []; armedAt = time; shapeFrames = []; timed = []; lateDone = true
             } else {
+                if !lateDone {
+                    track.append((time, frame))
+                    if time - state.time >= lateTime { lateDone = true; lateRename() }
+                }
                 quietest = min(quietest, frame.level)
                 // The last strings of a strum (the high ones on a downstroke) can ring out
                 // after the chord is named: keep listening a moment so its notes are complete.
@@ -192,6 +217,8 @@ public final class ChordFollower: @unchecked Sendable {
         guard armed, time - armedAt >= settle else { return }
         frames.append(frame)
         if frames.count > pool { frames.removeFirst(frames.count - pool) }
+        timed.append((time, frame))
+        if timed.count > pool { timed.removeFirst(timed.count - pool) }
         guard frames.count >= pool / 2 else { return }
         let pooled = Self.pooled(frames)
         let overtones = Self.faintFifths(pooled, sources: frames)
@@ -205,15 +232,73 @@ public final class ChordFollower: @unchecked Sendable {
         for id in recent.compactMap({ $0 }) { counts[id, default: 0] += 1 }
         guard let (id, n) = counts.max(by: { $0.value < $1.value }), n >= agree, let chord = chords[id] else { return }
         state.sequence += 1
+        state.settled = false
         state.chord = chord
         state.time = time
         state.notes = Self.playedNotes(Self.pooled(frames))
         shapeFrames = frames
+        track = timed; timed = []; lateDone = false
         armed = false
         quietest = frame.level
         recent = []
         frames = []
         chords = [:]
+    }
+
+    /// Once the strum has rung a while: the notes that were played, told from overtones by how
+    /// they fade, and the chord's fuller name if they add tones to it (the same root and bass).
+    private func lateRename() {
+        defer { track = [] }
+        guard let current = state.chord else { return }
+        state.settled = true
+        let root = current.root.pitchClass, bass = current.bassPitch
+        guard let notes = Self.lateNotes(track, named: state.notes, root: root, announced: state.time, lateTime: lateTime, outlast: outlast),
+              let low = notes.first, PitchClass(low) == bass else { return }
+        let pcs = Set(notes.map { PitchClass($0) })
+        guard pcs.isStrictSuperset(of: current.pitchClasses),
+              let type = ChordType.all.first(where: { t in Set(t.intervals.map { root + $0.semitones }).union([bass]) == pcs })
+        else { return }
+        let better = Chord(root: root, type: type, style: style).withBass(bass == root ? nil : bass, style: style)
+        guard better.id != current.id else { return }
+        state.chord = better
+        state.notes = notes
+        state.revision += 1
+    }
+
+    /// The notes named at the attack, settled by how each one fades. A note an octave or a
+    /// twelfth above a clear lower note is that string's harmonic if it fades with it, and a
+    /// played string if it rings on (a high E's F♯ over the A string's B). A note that only
+    /// shows once the strum rings is a string that came in late, unless a louder note below
+    /// accounts for it. Nil when the chord's root was faint at the attack.
+    static func lateNotes(_ track: [(Double, PolyphonicFrame)], named: [Int], root: PitchClass, announced: Double, lateTime: Double, outlast: Float) -> [Int]? {
+        func amps(_ fs: [(Double, PolyphonicFrame)]) -> [Int: Float] {
+            var sum: [Int: Float] = [:]
+            for (_, f) in fs { for n in f.notes { sum[n.midi, default: 0] += n.strength * f.level } }
+            let count = Float(max(fs.count, 1))
+            return sum.mapValues { $0 / count }
+        }
+        let attack = amps(track.filter { $0.0 <= announced + 0.1 })
+        let late = amps(track.filter { $0.0 >= announced + lateTime - 0.15 })
+        guard let aTop = attack.values.max(), aTop > 0, let lTop = late.values.max(), lTop > 0 else { return named }
+        func a(_ m: Int) -> Float { (attack[m] ?? 0) / aTop }
+        func l(_ m: Int) -> Float { (late[m] ?? 0) / lTop }
+        func kept(_ m: Int) -> Float { l(m) / max(a(m), 1e-6) }
+        guard attack.keys.contains(where: { PitchClass($0) == root && a($0) >= rootFloor }) else { return nil }
+        let harmonics = [12, 19, 24, 28, 31]
+        let solid = Set(attack.keys.filter { a($0) >= 0.15 })
+        let ringing = Set(late.keys.filter { l($0) >= 0.15 })
+        let named = Set(named)
+        let heard = solid.union(ringing)
+        return named.union(heard).filter { $0 <= highest }.filter { n in
+            if solid.contains(n) {
+                if !named.contains(n) && max(a(n), l(n)) < newTone { return false }
+                let sources = heard.filter { m in m < n && harmonics.contains(n - m) }
+                return sources.allSatisfy { kept(n) >= outlast * kept($0) }
+            }
+            if named.contains(n) { return true }
+            return l(n) >= lateOnly && !heard.contains { m in m < n && harmonics.contains(n - m) && l(m) >= l(n) }
+        }
+        .sorted()
     }
 
     /// Notes that were most likely played: clear enough, and not a faint octave or twelfth

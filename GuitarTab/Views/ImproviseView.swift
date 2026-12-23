@@ -72,7 +72,10 @@ struct ImproviseView: View {
             let state = audio.followState
             guard state.sequence == session.seenSequence, let chord = state.chord, !session.moving else { return }
             if state.sequence != session.acceptedSequence {
-                heard(chord, notes: session.heardNotes(now: state.notes))
+                // Once the strum has settled, its notes were told from overtones by how they
+                // faded: use them alone, and an idea must be whole.
+                if state.settled { heard(chord, notes: state.notes, whole: true) }
+                else { heard(chord, notes: session.heardNotes(now: state.notes)) }
             } else if session.path.count == 1 {
                 withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { session.start(with: chord, notes: state.notes) }
                 loadShapes()
@@ -108,7 +111,7 @@ struct ImproviseView: View {
 
     // MARK: Flow
 
-    private func heard(_ chord: Chord, notes: [Int] = []) {
+    private func heard(_ chord: Chord, notes: [Int] = [], whole: Bool = false) {
         guard !session.moving else { return }
         session.openNotes = settings.tuning.openNotes
         if session.current == nil {
@@ -118,7 +121,7 @@ struct ImproviseView: View {
             return
         }
         // After the first chord, only the ten ideas count.
-        guard let option = session.option(matching: chord, notes: notes) else {
+        guard let option = session.option(matching: chord, notes: notes, whole: whole) else {
             withAnimation(.easeOut(duration: 0.2)) { session.offList = chord }
             return
         }
@@ -246,7 +249,7 @@ final class ImproviseSession {
 
     /// The idea that matches what was heard. A bare root and fifth (the third didn't ring
     /// out) matches a major or minor idea on that root, the basic one first.
-    func option(matching heard: Chord, notes: [Int] = []) -> ChordSuggestion? {
+    func option(matching heard: Chord, notes: [Int] = [], whole: Bool = false) -> ChordSuggestion? {
         if let exact = options.first(where: { $0.chord.sameSound(as: heard) }) { return exact }
         // The same notes under another name (A D F♯ G E is both D(add9,add11)/A and A13sus4):
         // an idea whose tones cover what was played, and nothing played outside them.
@@ -259,7 +262,8 @@ final class ImproviseSession {
             let colorOnly = extra.count <= 1 && extra.allSatisfy { [2, 5, 9].contains($0.semitones(above: o.chord.root.pitchClass)) }
             // The lowest note must be one of the idea's own tones, so Am7 (A C E G) isn't
             // taken as C plus a 6th, nor Em7 as G.
-            return o.chord.requiredPitchClasses.isSubset(of: pcs) && colorOnly
+            let needed = whole && !extra.isEmpty ? o.chord.pitchClasses : o.chord.requiredPitchClasses
+            return needed.isSubset(of: pcs) && colorOnly
                 && o.chord.pitchClasses.contains(bass)
                 && (o.chord.bass == nil || o.chord.bassPitch == bass)
         }
