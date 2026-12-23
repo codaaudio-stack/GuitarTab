@@ -143,6 +143,8 @@ public final class ChordTargetTracker: @unchecked Sendable {
     /// A chord left ringing from before only fades, so it can never be accepted for the next one.
     private var quietest: Float = .infinity
     private var armed = false
+    /// The last few frames: a chord needs two strings or more heard over them.
+    private var recentFrames: [PolyphonicFrame] = []
 
     public init() {}
 
@@ -162,6 +164,7 @@ public final class ChordTargetTracker: @unchecked Sendable {
         lastProblem = nil
         quietest = .infinity
         armed = false
+        recentFrames = []
         var fresh = State()
         fresh.generation = state.generation + 1
         fresh.target = chord
@@ -193,10 +196,15 @@ public final class ChordTargetTracker: @unchecked Sendable {
 
         // Arm on a new strum: the level jumps well above the quietest point so far.
         if !armed {
-            if frame.level > max(quietest * 2, 1e-4) { armed = true } else { quietest = min(quietest, frame.level) }
+            if frame.level > max(quietest * 2, 1e-4) { armed = true; recentFrames = [] } else { quietest = min(quietest, frame.level) }
         }
         var hit = matcher.process(frame)
         if !armed { hit = false }
+        recentFrames.append(frame)
+        if recentFrames.count > 8 { recentFrames.removeFirst(recentFrames.count - 8) }
+        // One note and its harmonics (an E string's B and G♯ above it) is not a chord, even
+        // when the target's tones are all in them (E5, Esus4).
+        if hit, ChordRecognizer.chordStrings(recentFrames, tones: chord.pitchClasses) < 2 { hit = false }
         self.matcher = matcher
         // Remember chord tones heard over the last quarter second, so the display doesn't flicker.
         let present = ChordRecognizer.evidence(frame, tones: chord.pitchClasses, lowestNote: lowestNote)

@@ -226,7 +226,10 @@ public final class ChordFollower: @unchecked Sendable {
         let pooled = Self.pooled(frames)
         let overtones = Self.faintFifths(pooled, sources: frames)
         let guesses = pooled.notes.count >= 3 ? ChordRecognizer.identify(pooled, style: style, limit: 6, lowestNote: lowestNote) : []
-        let guess = Self.withThird(Self.name(guesses, overtones: overtones, style: style, pooled: pooled), pooled: pooled, frames: frames, style: style)
+        var guess = Self.withThird(Self.name(guesses, overtones: overtones, style: style, pooled: pooled), pooled: pooled, frames: frames, style: style)
+        // A chord is two strings or more of its own tones, struck now: not one note with its
+        // harmonics, nor a note played over one still ringing.
+        if let g = guess, ChordRecognizer.chordStrings(frames, tones: g.pitchClasses) < 2 { guess = nil }
         if debug { print(String(format: "%.2f", time), pooled.notes.map { "\($0.midi):\(String(format: "%.2f", $0.strength))" }, guesses.prefix(3).map { "\($0.chord.symbol) \(String(format: "%.2f", $0.score))" }, overtones.map(\.value), guess?.symbol ?? "-") }
         if let guess { chords[guess.id] = guess }
         recent.append(guess?.id)

@@ -47,6 +47,44 @@ public enum ChordRecognizer {
         return result
     }
 
+    /// The strings a frame hears: clear notes (up to the high E's 12th fret) that aren't a
+    /// harmonic of a lower clear note. A single picked note is one string however many of its
+    /// harmonics show (C3 brings C4, G4, C5, E5, B♭5...), so it is never a chord.
+    public static func strings(_ frame: PolyphonicFrame, floor: Float = 0.15, highest: Int = 76) -> [Int] {
+        let clear = frame.notes.filter { $0.strength >= floor }.map(\.midi).sorted()
+        // The 2nd to 16th harmonics, to the nearest semitone (the high ones either side, as a
+        // stiff string's harmonics run sharp).
+        let harmonics: Set<Int> = [12, 19, 24, 28, 31, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48]
+        return clear.filter { n in n <= highest && !clear.contains { m in m < n && harmonics.contains(n - m) } }
+    }
+
+    /// Chord tones (of `tones`) heard on separate strings over the pooled frames. Under two,
+    /// it's one note: never a chord.
+    public static func chordStrings(_ frames: [PolyphonicFrame], tones: Set<PitchClass>) -> Int {
+        guard !frames.isEmpty else { return 0 }
+        let pooled = ChordFollower.pooled(frames)
+        let strength = Dictionary(pooled.notes.map { ($0.midi, $0.strength) }, uniquingKeysWith: max)
+        let fresh = strings(pooled).filter { tones.contains(PitchClass($0)) }
+            .sorted { (strength[$0] ?? 0) > (strength[$1] ?? 0) }
+        // A faint string a 4th, 5th or octave from a louder one can be that string's echo: an
+        // open string ringing along with a note that shares a harmonic with it (A4 sets the low
+        // E humming, D4 the A string). It counts only if it's clearly played.
+        var counted: [Int] = []
+        for n in fresh {
+            let faint = (strength[n] ?? 0) < sympathetic
+            if faint, counted.contains(where: { [0, 5, 7].contains(abs(n - $0) % 12) }) { continue }
+            counted.append(n)
+        }
+        return Set(counted.map { $0 % 12 }).count
+    }
+    /// Below this strength, a string a 4th, 5th or octave from a louder one may be its echo.
+    public static let sympathetic: Float = 0.3
+
+    /// Distinct pitch classes among `strings`: under two is one note (or its octaves), not a chord.
+    public static func stringCount(_ frame: PolyphonicFrame) -> Int {
+        Set(strings(frame).map { $0 % 12 }).count
+    }
+
     /// Semitones from a string to its 3rd, 5th, 6th, 7th, 9th, 10th, 11th and 13th harmonics.
     static let harmonicOffsets = [19, 28, 31, 33, 34, 38, 40, 41, 42, 44]
     /// Strength above which a note counts even if it could be a harmonic.
@@ -169,7 +207,7 @@ public enum ChordRecognizer {
     public static func identify(_ frame: PolyphonicFrame, style: AccidentalStyle = .sharps, limit: Int = 5,
                                 types: [ChordType] = ChordType.all, lowestNote: Int = 40) -> [ChordGuess] {
         let heardAll = heard(frame)
-        guard heardAll.count >= 2 else { return [] }
+        guard heardAll.count >= 2, stringCount(frame) >= 2 else { return [] }
         let bass = frame.bass?.pitchClass
         var guesses: [ChordGuess] = []
         for rootValue in 0..<12 {
