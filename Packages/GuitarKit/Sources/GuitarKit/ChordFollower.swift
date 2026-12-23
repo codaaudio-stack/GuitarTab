@@ -16,6 +16,9 @@ public final class ChordFollower: @unchecked Sendable {
         /// Set once the strum has rung for `lateTime`: `notes` were then told from overtones
         /// by how they faded, and `chord` is final for this strum.
         public var settled = false
+        /// The lowest note was clear, with nothing faint below it: a slash chord can be trusted.
+        /// A quiet low string (an open Gmaj9's G) can leave the next string looking like the bass.
+        public var bassClear = false
         public init() {}
     }
 
@@ -198,7 +201,7 @@ public final class ChordFollower: @unchecked Sendable {
                     let window = Array(shapeFrames.suffix(pool * 2))
                     let pooled = Self.pooled(window)
                     let notes = Self.playedNotes(pooled)
-                    if notes != state.notes { state.notes = notes }
+                    if notes != state.notes { state.notes = notes; state.bassClear = Self.bassIsClear(pooled, notes: notes) }
                     // The name too: if the late strings add chord tones (G A D, then F♯ and B:
                     // Gsus2 becomes Gmaj9), the fuller name replaces it, same strum.
                     if let current = state.chord, shapeFrames.count % 3 == 0 {
@@ -236,6 +239,7 @@ public final class ChordFollower: @unchecked Sendable {
         state.chord = chord
         state.time = time
         state.notes = Self.playedNotes(Self.pooled(frames))
+        state.bassClear = Self.bassIsClear(Self.pooled(frames), notes: state.notes)
         shapeFrames = frames
         track = timed; timed = []; lateDone = false
         armed = false
@@ -299,6 +303,12 @@ public final class ChordFollower: @unchecked Sendable {
             return l(n) >= lateOnly && !heard.contains { m in m < n && harmonics.contains(n - m) && l(m) >= l(n) }
         }
         .sorted()
+    }
+
+    /// The lowest played note is strong (at least 0.3) and nothing lower shows above 0.1.
+    static func bassIsClear(_ frame: PolyphonicFrame, notes: [Int]) -> Bool {
+        guard let low = notes.first, let bass = frame.notes.first(where: { $0.midi == low }), bass.strength >= 0.3 else { return false }
+        return !frame.notes.contains { $0.midi < low && $0.strength > 0.1 }
     }
 
     /// Notes that were most likely played: clear enough, and not a faint octave or twelfth

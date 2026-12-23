@@ -63,7 +63,7 @@ struct ImproviseView: View {
             guard sequence != session.seenSequence else { return }
             session.seenSequence = sequence
             session.beginStrum(audio.followState.notes)
-            if let chord = audio.followState.chord { heard(chord, notes: session.heardNotes(now: audio.followState.notes)) }
+            if let chord = audio.followState.chord { heard(chord, notes: session.heardNotes(now: audio.followState.notes), bassClear: audio.followState.bassClear) }
         }
         .onChange(of: audio.followState.revision) { _, _ in
             // More strings rang in after the chord was named, and the name grew (Gsus2 to
@@ -74,8 +74,8 @@ struct ImproviseView: View {
             if state.sequence != session.acceptedSequence {
                 // Once the strum has settled, its notes were told from overtones by how they
                 // faded: use them alone, and an idea must be whole.
-                if state.settled { heard(chord, notes: state.notes, whole: true) }
-                else { heard(chord, notes: session.heardNotes(now: state.notes)) }
+                if state.settled { heard(chord, notes: state.notes, whole: true, bassClear: state.bassClear) }
+                else { heard(chord, notes: session.heardNotes(now: state.notes), bassClear: state.bassClear) }
             } else if session.path.count == 1 {
                 withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { session.start(with: chord, notes: state.notes) }
                 loadShapes()
@@ -111,7 +111,7 @@ struct ImproviseView: View {
 
     // MARK: Flow
 
-    private func heard(_ chord: Chord, notes: [Int] = [], whole: Bool = false) {
+    private func heard(_ chord: Chord, notes: [Int] = [], whole: Bool = false, bassClear: Bool = true) {
         guard !session.moving else { return }
         session.openNotes = settings.tuning.openNotes
         if session.current == nil {
@@ -121,7 +121,7 @@ struct ImproviseView: View {
             return
         }
         // After the first chord, only the fifteen ideas count.
-        guard let option = session.option(matching: chord, notes: notes, whole: whole) else {
+        guard let option = session.option(matching: chord, notes: notes, whole: whole, bassClear: bassClear) else {
             withAnimation(.easeOut(duration: 0.2)) { session.offList = chord }
             return
         }
@@ -251,7 +251,9 @@ final class ImproviseSession {
 
     /// The idea that matches what was heard. A bare root and fifth (the third didn't ring
     /// out) matches a major or minor idea on that root, the basic one first.
-    func option(matching heard: Chord, notes: [Int] = [], whole: Bool = false) -> ChordSuggestion? {
+    func option(matching heard: Chord, notes: [Int] = [], whole: Bool = false, bassClear: Bool = true) -> ChordSuggestion? {
+        // A slash-chord idea (an inversion) counts only when the bass was clearly the lowest note.
+        let options = bassClear ? self.options : self.options.filter { $0.chord.bass == nil }
         if let exact = options.first(where: { $0.chord.sameSound(as: heard) }) { return exact }
         // The same notes under another name (A D F♯ G E is both D(add9,add11)/A and A13sus4):
         // an idea whose tones cover what was played, and nothing played outside them.
@@ -275,7 +277,7 @@ final class ImproviseSession {
         if let best = byNotes.max(by: { fit($0) < fit($1) }) { return best }
         guard heard.type.id == "5" else { return nil }
         return options.first { o in
-            o.chord.root.pitchClass == heard.root.pitchClass && o.chord.bassPitch == heard.bassPitch
+            o.chord.root.pitchClass == heard.root.pitchClass && o.chord.bass == nil && heard.bass == nil
                 && ["maj", "m"].contains(o.chord.type.id)
         }
     }
