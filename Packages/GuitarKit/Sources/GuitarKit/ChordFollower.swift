@@ -67,7 +67,7 @@ public final class ChordFollower: @unchecked Sendable {
 
     /// The top guess, unless it only holds its name because of an overtone (then the chord
     /// without it) or a simpler name scores close behind.
-    static func name(_ guesses: [ChordGuess], overtones: Set<PitchClass>, style: AccidentalStyle) -> Chord? {
+    static func name(_ guesses: [ChordGuess], overtones: Set<PitchClass>, style: AccidentalStyle, pooled: PolyphonicFrame? = nil) -> Chord? {
         guard let top = guesses.first else { return nil }
         let extra = top.chord.pitchClasses.intersection(overtones)
         if !extra.isEmpty {
@@ -79,7 +79,7 @@ public final class ChordFollower: @unchecked Sendable {
                 return Chord(root: root, type: type, style: style).withBass(top.chord.bassPitch == root ? nil : top.chord.bassPitch, style: style)
             }
         }
-        return simplest(guesses)
+        return simplest(guesses, pooled: pooled)
     }
 
     /// A strummed chord's third is often the faintest note, and the recognizer can set it
@@ -114,14 +114,21 @@ public final class ChordFollower: @unchecked Sendable {
         return Chord(root: root, type: type, style: style).withBass(bass == root ? nil : bass, style: style)
     }
 
-    static func simplest(_ guesses: [ChordGuess]) -> Chord? {
+    /// A tone the simpler name leaves out must be this faint (pooled) to be dropped: a
+    /// played 7th, like Gmaj9's F♯, rings well above an overtone.
+    static let droppableTone: Float = 0.2
+
+    static func simplest(_ guesses: [ChordGuess], pooled: PolyphonicFrame? = nil) -> Chord? {
         guard let top = guesses.first else { return nil }
         let topTones = top.chord.pitchClasses
+        let w = pooled?.pitchClassStrengths
         var best = top
         for g in guesses.dropFirst() where g.score >= top.score - simplerMargin
             && g.chord.root.pitchClass == top.chord.root.pitchClass && g.chord.bassPitch == top.chord.bassPitch {
             let tones = g.chord.pitchClasses
-            if tones.isStrictSubset(of: topTones), tones.count < best.chord.pitchClasses.count { best = g }
+            guard tones.isStrictSubset(of: topTones), tones.count < best.chord.pitchClasses.count else { continue }
+            if let w, topTones.subtracting(tones).contains(where: { w[$0.value] >= droppableTone }) { continue }
+            best = g
         }
         return best.chord
     }
@@ -173,7 +180,7 @@ public final class ChordFollower: @unchecked Sendable {
         let pooled = Self.pooled(frames)
         let overtones = Self.faintFifths(pooled, sources: frames)
         let guesses = pooled.notes.count >= 3 ? ChordRecognizer.identify(pooled, style: style, limit: 6, lowestNote: lowestNote) : []
-        let guess = Self.withThird(Self.name(guesses, overtones: overtones, style: style), pooled: pooled, frames: frames, style: style)
+        let guess = Self.withThird(Self.name(guesses, overtones: overtones, style: style, pooled: pooled), pooled: pooled, frames: frames, style: style)
         if debug { print(String(format: "%.2f", time), pooled.notes.map { "\($0.midi):\(String(format: "%.2f", $0.strength))" }, guesses.prefix(3).map { "\($0.chord.symbol) \(String(format: "%.2f", $0.score))" }, overtones.map(\.value), guess?.symbol ?? "-") }
         if let guess { chords[guess.id] = guess }
         recent.append(guess?.id)
