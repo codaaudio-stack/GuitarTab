@@ -681,10 +681,6 @@ private struct OptionCard: View {
                     Color.clear.frame(width: 0, height: 0)
                 }
                 Spacer(minLength: 0)
-                if let voicing {
-                    FretPositionBadge(fret: MiniNeck.firstFret(of: voicing), size: 10.5)
-                        .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
-                }
                 if played {
                     Image(systemName: "checkmark.circle.fill")
                         .font(.system(size: 16, weight: .bold))
@@ -703,7 +699,7 @@ private struct OptionCard: View {
                 .truncationMode(.tail)
                 .help(option.reason)
             if let voicing {
-                MiniNeck(chord: chord, voicing: voicing, showsBadge: false)
+                MiniNeck(chord: chord, voicing: voicing, compactBadge: true)
                     .frame(maxHeight: .infinity)
                     .padding(.top, 3)
             } else {
@@ -729,9 +725,10 @@ struct MiniNeck: View {
     let voicing: Voicing
     /// Frets shown.
     var span = 5
-    /// The yellow starting-fret badge under the neck. Idea cards show it in their title line
-    /// instead, so the neck gets the height.
+    /// The yellow starting-fret badge under the neck, at the first fret shown.
     var showsBadge = true
+    /// A smaller badge in a tighter strip under the neck (idea cards), so the neck keeps its height.
+    var compactBadge = false
 
     static func firstFret(of voicing: Voicing, span: Int = 5) -> Int {
         let fretted = voicing.frets.compactMap { $0 }.filter { $0 > 0 }
@@ -750,7 +747,7 @@ struct MiniNeck: View {
         let barres = settings.labelStyle == .fingers ? voicing.barres.filter { $0.finger == 1 } : []
         GeometryReader { geo in
             let strings = tuning.stringCount
-            let gutter: CGFloat = 18, bottom: CGFloat = showsBadge ? 19 : 3, top: CGFloat = 2
+            let gutter: CGFloat = 18, bottom: CGFloat = showsBadge ? (compactBadge ? 15 : 19) : 3, top: CGFloat = 2
             let board = CGRect(x: gutter, y: top, width: geo.size.width - gutter - 4, height: geo.size.height - top - bottom)
             let spacing = board.height / CGFloat(strings)
             let fretW = board.width / CGFloat(span)
@@ -791,8 +788,8 @@ struct MiniNeck: View {
                     }
                 }
                 if showsBadge {
-                    FretPositionBadge(fret: first, size: 11)
-                        .position(x: mirror(board.minX + fretW * 0.5), y: board.maxY + 10)
+                    FretPositionBadge(fret: first, size: compactBadge ? 9.5 : 11)
+                        .position(x: mirror(board.minX + fretW * 0.5), y: board.maxY + (compactBadge ? 8 : 10))
                 }
                 ForEach(barres) { barre in
                     Capsule()
