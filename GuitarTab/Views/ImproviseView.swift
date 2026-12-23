@@ -62,8 +62,8 @@ struct ImproviseView: View {
         .onChange(of: audio.followState.sequence) { _, sequence in
             guard sequence != session.seenSequence else { return }
             session.seenSequence = sequence
-            session.strumNotes = Set(audio.followState.notes)
-            if let chord = audio.followState.chord { heard(chord, notes: session.heardNotes) }
+            session.beginStrum(audio.followState.notes)
+            if let chord = audio.followState.chord { heard(chord, notes: session.heardNotes(now: audio.followState.notes)) }
         }
         .onChange(of: audio.followState.revision) { _, _ in
             // More strings rang in after the chord was named, and the name grew (Gsus2 to
@@ -72,8 +72,7 @@ struct ImproviseView: View {
             let state = audio.followState
             guard state.sequence == session.seenSequence, let chord = state.chord, !session.moving else { return }
             if state.sequence != session.acceptedSequence {
-                session.strumNotes.formUnion(state.notes)
-                heard(chord, notes: session.heardNotes)
+                heard(chord, notes: session.heardNotes(now: state.notes))
             } else if session.path.count == 1 {
                 withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { session.start(with: chord, notes: state.notes) }
                 loadShapes()
@@ -81,15 +80,9 @@ struct ImproviseView: View {
         }
         .onChange(of: audio.followState.notes) { _, notes in
             // Strings ring in and fade at different times (a faint F♯ can be gone by the time
-            // the open E arrives), so an idea is checked against every note of the strum so far.
-            let state = audio.followState
-            if state.sequence == session.seenSequence, state.sequence != session.acceptedSequence,
-               session.current != nil, let chord = state.chord, !session.moving {
-                let before = session.strumNotes
-                session.strumNotes.formUnion(notes)
-                if session.strumNotes != before { heard(chord, notes: session.heardNotes) }
-                return
-            }
+            // the open E arrives). Keep count, so a renamed chord is checked against every note
+            // heard more than once this strum. Checking on every change let overtones through.
+            if audio.followState.sequence == session.seenSequence { session.countStrum(notes) }
             // The chord's notes fill in just after it's named; show the shape that matches.
             guard audio.followState.sequence == session.acceptedSequence, session.refine(notes) else { return }
             if let chord = session.current, let list = session.voicings[chord.id] {
@@ -213,9 +206,14 @@ final class ImproviseSession {
     @ObservationIgnored var openNotes: [Int] = []
     /// Notes heard in the chord you played, to show it in the shape you used.
     @ObservationIgnored private var playedNotes: [Int] = []
-    /// Every note heard since the latest strum began.
-    @ObservationIgnored var strumNotes: Set<Int> = []
-    var heardNotes: [Int] { strumNotes.sorted() }
+    /// How many updates of the latest strum each note was in.
+    @ObservationIgnored private var strumCounts: [Int: Int] = [:]
+    func beginStrum(_ notes: [Int]) { strumCounts = [:]; countStrum(notes) }
+    func countStrum(_ notes: [Int]) { for n in notes { strumCounts[n, default: 0] += 1 } }
+    /// The notes now, plus any heard in at least two updates of this strum.
+    func heardNotes(now: [Int]) -> [Int] {
+        Set(now).union(strumCounts.filter { $0.value >= 2 }.keys).sorted()
+    }
     /// The idea played and how it was heard, until it moves up.
     @ObservationIgnored private var pendingNotes: [Int] = []
 
