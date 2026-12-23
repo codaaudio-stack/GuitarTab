@@ -140,10 +140,6 @@ struct ChordBrowserView: View {
         .onChange(of: root) { _, _ in
             if let k = keepBass { bass = k; keepBass = nil } else { bass = nil }
         }
-        .onKeyPress(.leftArrow) { step(-1); return .handled }
-        .onKeyPress(.rightArrow) { step(1); return .handled }
-        .focusable()
-        .focusEffectDisabled()
     }
 
     @ViewBuilder private var display: some View {
@@ -297,6 +293,7 @@ struct VoicingStrip: View {
     var body: some View {
         HStack(spacing: 10) {
             StepButton(symbol: "chevron.left", help: "Previous voicing (←)") { step(-1) }
+                .keyboardShortcut(.leftArrow, modifiers: [])
             ScrollViewReader { proxy in
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
@@ -314,6 +311,7 @@ struct VoicingStrip: View {
                 }
             }
             StepButton(symbol: "chevron.right", help: "Next voicing (→)") { step(1) }
+                .keyboardShortcut(.rightArrow, modifiers: [])
             if voicings.indices.contains(selected) {
                 let v = voicings[selected]
                 HStack(spacing: 10) {

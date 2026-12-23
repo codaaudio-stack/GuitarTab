@@ -81,10 +81,6 @@ struct LearnView: View {
         } message: {
             Text("This resets your streak, chords played and average time, and deals a new chord. Your personal best is kept.")
         }
-        .onKeyPress(.rightArrow) { skip(); return .handled }
-        .onKeyPress(.leftArrow) { goBack(); return .handled }
-        .focusable()
-        .focusEffectDisabled()
     }
 
     @ViewBuilder private var shape: some View {
@@ -325,6 +321,7 @@ private struct ChordCard: View {
                             CardActionLabel(symbol: "backward.end", title: prevName ?? "Previous")
                         }
                         .buttonStyle(CardActionStyle())
+                        .keyboardShortcut(.leftArrow, modifiers: [])
                         .disabled(previous == nil)
                         .help(prevName.map { "Go back to \($0) (←)" } ?? "Go back to the chord before (←)")
                         Button { holding.toggle() } label: {
@@ -336,6 +333,7 @@ private struct ChordCard: View {
                             CardActionLabel(symbol: "forward.end", title: "Skip")
                         }
                         .buttonStyle(CardActionStyle())
+                        .keyboardShortcut(.rightArrow, modifiers: [])
                         .help("Skip this chord (→)")
                     }
                 }

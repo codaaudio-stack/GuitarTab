@@ -138,7 +138,10 @@ struct FretboardView: View {
     }
 
     private func draw(in context: inout GraphicsContext, layout: FretboardLayout, palette: FretboardPalette) {
-        let board = layout.board
+        // The wood ends at the two outer E strings (with a hair for the string itself), so
+        // its edge can't be mistaken for a string.
+        let top = layout.stringY(tuning.stringCount - 1), bottom = layout.stringY(0)
+        let board = CGRect(x: layout.board.minX, y: top - 3, width: layout.board.width, height: bottom - top + 6)
         let boardRect = CGRect(x: min(layout.wireX(0), layout.wireX(fretCount)), y: board.minY,
                                width: abs(layout.wireX(fretCount) - layout.wireX(0)), height: board.height)
         let boardPath = Path(roundedRect: boardRect, cornerRadius: 6)

@@ -70,10 +70,10 @@ public enum Improviser {
 
     // MARK: Suggestions
 
-    /// Four basic and four advanced next chords after `chord`.
+    /// `count` basic and `count` advanced next chords after `chord` (5 and 5 by default).
     /// - Parameter variation: shifts which advanced ideas come up, so playing the same chord
     ///   again can offer different colors.
-    public static func suggest(after chord: Chord, history: [Chord], variation: Int = 0) -> (key: MusicalKey, basic: [ChordSuggestion], advanced: [ChordSuggestion]) {
+    public static func suggest(after chord: Chord, history: [Chord], variation: Int = 0, count: Int = 5) -> (key: MusicalKey, basic: [ChordSuggestion], advanced: [ChordSuggestion]) {
         let key = guessKey(history.isEmpty ? [chord] : history) ?? MusicalKey(tonic: chord.root.pitchClass, isMinor: isMinorish(chord))
         let style = key.style
         let degree = key.steps.firstIndex(of: chord.root.pitchClass.semitones(above: key.tonic)).map { $0 + 1 }
@@ -82,7 +82,7 @@ public enum Improviser {
         // Basic: the usual next steps from this degree, as plain triads in the key.
         var basic: [ChordSuggestion] = []
         func addBasic(_ deg: Int, _ reason: String) {
-            guard basic.count < 4, let s = diatonic(key, deg, seventh: false, style: style), s.chord.type.id != "dim" else { return }
+            guard basic.count < count, let s = diatonic(key, deg, seventh: false, style: style), s.chord.type.id != "dim" else { return }
             guard !playedPCs.contains(s.chord.root.pitchClass) || s.chord.type != chord.type else { return }
             guard !basic.contains(where: { $0.chord.root.pitchClass == s.chord.root.pitchClass }) else { return }
             basic.append(ChordSuggestion(chord: s.chord, numeral: s.numeral, reason: reason, advanced: false))
@@ -106,8 +106,8 @@ public enum Improviser {
         ]
         var advanced: [ChordSuggestion] = []
         var round = 0
-        while advanced.count < 4 && pool.contains(where: { !$0.isEmpty }) && round < 12 {
-            for g in pool.indices where advanced.count < 4 && !pool[g].isEmpty {
+        while advanced.count < count && pool.contains(where: { !$0.isEmpty }) && round < 16 {
+            for g in pool.indices where advanced.count < count && !pool[g].isEmpty {
                 let i = (variation + round) % pool[g].count
                 let s = pool[g].remove(at: i)
                 let same = advanced.contains { $0.chord.root.pitchClass == s.chord.root.pitchClass && $0.chord.type == s.chord.type }
