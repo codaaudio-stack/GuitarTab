@@ -117,6 +117,15 @@ struct ChordBrowserView: View {
         }
         .padding(.horizontal, 28)
         .padding(.bottom, 20)
+        // On the page itself: shortcuts on the strip's own arrow buttons didn't fire reliably.
+        .background {
+            Group {
+                Button("") { step(-1) }.keyboardShortcut(.leftArrow, modifiers: [])
+                Button("") { step(1) }.keyboardShortcut(.rightArrow, modifiers: [])
+            }
+            .opacity(0)
+            .accessibilityHidden(true)
+        }
         .task(id: voicingKey) { await loadVoicings() }
         .onChange(of: checking) { _, on in
             if on { audio.acquire(); listen() } else { stopListening() }
@@ -293,7 +302,6 @@ struct VoicingStrip: View {
     var body: some View {
         HStack(spacing: 10) {
             StepButton(symbol: "chevron.left", help: "Previous voicing (←)") { step(-1) }
-                .keyboardShortcut(.leftArrow, modifiers: [])
             ScrollViewReader { proxy in
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
@@ -311,7 +319,6 @@ struct VoicingStrip: View {
                 }
             }
             StepButton(symbol: "chevron.right", help: "Next voicing (→)") { step(1) }
-                .keyboardShortcut(.rightArrow, modifiers: [])
             if voicings.indices.contains(selected) {
                 let v = voicings[selected]
                 HStack(spacing: 10) {
