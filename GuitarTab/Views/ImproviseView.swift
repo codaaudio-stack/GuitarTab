@@ -1,10 +1,10 @@
 import SwiftUI
 import GuitarKit
 
-/// Improvise mode: play a chord and it stays on screen, with eight chords that would sound
-/// good next (four basic, four advanced), each on its own little fretboard. After the first
-/// chord it listens only for those eight: the one you play lights green, moves up to take the
-/// chord's place, and eight new ideas appear. Start fresh begins again from any chord.
+/// Improvise mode: play a chord and it stays on screen, with ten chords that would sound
+/// good next (five basic, five advanced), each on its own little fretboard. After the first
+/// chord it listens only for those ten: the one you play lights green, moves up to take the
+/// chord's place, and ten new ideas appear. Start fresh begins again from any chord.
 struct ImproviseView: View {
     @Environment(AppSettings.self) private var settings
     @Environment(AudioMonitor.self) private var audio
@@ -20,7 +20,7 @@ struct ImproviseView: View {
                     Text("Improvise")
                         .font(.system(size: 30, weight: .bold))
                         .foregroundStyle(Theme.textPrimary)
-                    Text("Play a chord, then any of the 8 ideas below. The one you play becomes your new chord.")
+                    Text("Play a chord, then any of the 10 ideas below. The one you play becomes your new chord.")
                         .font(.system(size: 13))
                         .foregroundStyle(Theme.textSecondary)
                 }
@@ -86,10 +86,6 @@ struct ImproviseView: View {
                 heard(Chord(root: PitchClass(7), type: major))
             }
         }
-        .onKeyPress(.leftArrow) { goBack(); return .handled }
-        .onKeyPress(.rightArrow) { moreIdeas(); return .handled }
-        .focusable()
-        .focusEffectDisabled()
     }
 
     // MARK: Flow
@@ -103,7 +99,7 @@ struct ImproviseView: View {
             loadShapes()
             return
         }
-        // After the first chord, only the eight ideas count.
+        // After the first chord, only the ten ideas count.
         guard let option = session.option(matching: chord) else {
             withAnimation(.easeOut(duration: 0.2)) { session.offList = chord }
             return
@@ -134,7 +130,7 @@ struct ImproviseView: View {
         withAnimation(.spring(response: 0.45, dampingFraction: 0.85)) { session.startFresh() }
     }
 
-    /// Finds shapes for the chord on screen and the eight ideas, off the main thread.
+    /// Finds shapes for the chord on screen and the ten ideas, off the main thread.
     private func loadShapes() {
         let chords = [session.current].compactMap { $0 } + session.options.map(\.chord)
         for chord in chords where session.voicings[chord.id] == nil && !session.loading.contains(chord.id) {
@@ -173,7 +169,7 @@ final class ImproviseSession {
     /// The idea just played, lit green while it moves up.
     private(set) var playedOption: String?
     var moving: Bool { playedOption != nil }
-    /// Something heard that isn't one of the eight.
+    /// Something heard that isn't one of the ten.
     var offList: Chord?
     private(set) var stats = ImproviseStats()
     private var shownAt = Date()
@@ -452,14 +448,16 @@ private struct CurrentChordCard: View {
                         CardActionLabel(symbol: "backward.end", title: prevName ?? "Previous")
                     }
                     .buttonStyle(CardActionStyle())
+                    .keyboardShortcut(.leftArrow, modifiers: [])
                     .disabled(session.previous == nil)
                     .help(prevName.map { "Go back to \($0) and new ideas for it (←)" } ?? "Go back to the chord before (←)")
                     Button(action: moreIdeas) {
                         CardActionLabel(symbol: "sparkles", title: "More ideas")
                     }
                     .buttonStyle(CardActionStyle())
+                    .keyboardShortcut(.rightArrow, modifiers: [])
                     .disabled(session.current == nil)
-                    .help("Eight different ideas for this chord (→)")
+                    .help("Ten different ideas for this chord (→)")
                 }
                 if let chord = session.current, let voicing = session.voicing(for: chord) {
                     MiniNeck(chord: chord, voicing: voicing)
@@ -480,13 +478,13 @@ private struct CurrentChordCard: View {
                 .foregroundStyle(Theme.fifth)
                 .font(.system(size: 14, weight: .bold))
         } else if let off = session.offList {
-            Label("Heard \(off.prettySymbol). Play one of the 8 ideas, or Start fresh for a new chord.", systemImage: "ear")
+            Label("Heard \(off.prettySymbol). Play one of the 10 ideas, or Start fresh for a new chord.", systemImage: "ear")
                 .foregroundStyle(Theme.second)
                 .font(.system(size: 13, weight: .semibold))
                 .lineLimit(1)
                 .minimumScaleFactor(0.85)
         } else {
-            Label(session.current == nil ? "Listening for your first chord" : "Listening for one of the 8 ideas",
+            Label(session.current == nil ? "Listening for your first chord" : "Listening for one of the 10 ideas",
                   systemImage: "waveform")
                 .foregroundStyle(Theme.textSecondary)
                 .font(.system(size: 13.5, weight: .medium))
@@ -534,7 +532,7 @@ private struct PathStrip: View {
     }
 }
 
-// MARK: The eight ideas
+// MARK: The ten ideas
 
 private struct OptionsGrid: View {
     @Bindable var session: ImproviseSession
@@ -553,7 +551,7 @@ private struct OptionsGrid: View {
                     Image(systemName: "sparkles")
                         .font(.system(size: 26, weight: .light))
                         .foregroundStyle(Theme.accent)
-                    Text("Eight ideas appear here after your first chord")
+                    Text("Ten ideas appear here after your first chord")
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(Theme.textSecondary)
                 }
@@ -567,8 +565,8 @@ private struct OptionsGrid: View {
                 Text(title).font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.textPrimary)
                 Text(note).font(.system(size: 11)).foregroundStyle(Theme.textTertiary)
             }
-            HStack(spacing: 12) {
-                ForEach(0..<4, id: \.self) { i in
+            HStack(spacing: 10) {
+                ForEach(0..<5, id: \.self) { i in
                     if items.indices.contains(i) {
                         OptionCard(option: items[i], session: session, moves: moves)
                     } else {
@@ -679,14 +677,15 @@ struct MiniNeck: View {
             }
             ZStack(alignment: .topLeading) {
                 Canvas { ctx, size in
-                    let rect = CGRect(x: left ? size.width - board.maxX : board.minX, y: board.minY,
-                                      width: board.width, height: board.height)
+                    // The wood ends at the two outer strings, so no edge passes for a string.
+                    let rect = CGRect(x: left ? size.width - board.maxX : board.minX, y: y(strings - 1) - 2,
+                                      width: board.width, height: y(0) - y(strings - 1) + 4)
                     ctx.fill(Path(roundedRect: rect, cornerRadius: 4), with: .color(palette.fill))
                     for i in 0...span {
                         let wx = mirror(board.minX + CGFloat(i) * fretW)
                         var p = Path()
-                        p.move(to: CGPoint(x: wx, y: board.minY))
-                        p.addLine(to: CGPoint(x: wx, y: board.maxY))
+                        p.move(to: CGPoint(x: wx, y: rect.minY))
+                        p.addLine(to: CGPoint(x: wx, y: rect.maxY))
                         let isNut = i == 0 && first == 1
                         ctx.stroke(p, with: .color(isNut ? palette.nut : palette.fret), lineWidth: isNut ? 4 : 1.5)
                     }

@@ -201,16 +201,16 @@ final class ImproviseTests: XCTestCase {
         XCTAssertEqual(Improviser.guessKey([chord("Em")])?.description, "E minor")
     }
 
-    func testSuggestionsAreFourAndFourAndMakeSense() {
+    func testSuggestionsAreFiveAndFiveAndMakeSense() {
         for (history, key) in [(["C", "Am", "F", "G"], "C major"), (["Am", "Dm", "E"], "A minor"), (["D"], "D major"), (["Bb", "F", "Gm"], "Bb major")] {
             let h = history.map(chord)
             let s = Improviser.suggest(after: h.last!, history: h)
             print("\(history) in \(s.key): basic \(s.basic.map { "\($0.chord.prettySymbol) \($0.numeral)" }) advanced \(s.advanced.map { "\($0.chord.prettySymbol) \($0.numeral) (\($0.reason))" })")
             XCTAssertEqual(s.key.description.replacingOccurrences(of: "♭", with: "b"), key)
-            XCTAssertEqual(s.basic.count, 4)
-            XCTAssertEqual(s.advanced.count, 4)
+            XCTAssertEqual(s.basic.count, 5)
+            XCTAssertEqual(s.advanced.count, 5)
             let all = s.basic + s.advanced
-            XCTAssertEqual(Set(all.map { $0.chord.id }).count, 8, "no repeats")
+            XCTAssertEqual(Set(all.map { $0.chord.id }).count, 10, "no repeats")
             for b in s.basic { XCTAssertTrue(b.chord.pitchClasses.isSubset(of: s.key.scale.union([s.key.tonic + 11])), "\(b.chord) is in the key") }
         }
         // After G in C, going home is the first basic idea.
