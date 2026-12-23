@@ -77,7 +77,6 @@ public enum Improviser {
         let key = guessKey(history.isEmpty ? [chord] : history) ?? MusicalKey(tonic: chord.root.pitchClass, isMinor: isMinorish(chord))
         let style = key.style
         let degree = key.steps.firstIndex(of: chord.root.pitchClass.semitones(above: key.tonic)).map { $0 + 1 }
-        let playedPCs = Set([chord.root.pitchClass])
         // The chord just played and the one before it don't come straight back as ideas:
         // after G then Am, G can return only after one more chord.
         let recent = Array(history.suffix(2)) + [chord]
@@ -85,34 +84,77 @@ public enum Improviser {
             recent.contains { $0.root.pitchClass == c.root.pitchClass && $0.type.id == c.type.id && $0.bassPitch == c.bassPitch }
         }
 
-        // Basic: the usual next steps from this degree, as plain triads in the key.
+        // Basic: the usual next steps from this degree, in the key. The strongest move comes
+        // first, as a plain triad; the rest are drawn in a changing order and now and then in
+        // an easy richer form (its 7th, sus2, sus4 or add9), so the row isn't the same five
+        // triads every time.
         var basic: [ChordSuggestion] = []
-        func addBasic(_ deg: Int, _ reason: String) {
-            guard basic.count < count, let s = diatonic(key, deg, seventh: false, style: style), s.chord.type.id != "dim" else { return }
-            guard !playedPCs.contains(s.chord.root.pitchClass) || s.chord.type != chord.type else { return }
-            guard !isRecent(s.chord) else { return }
-            guard !basic.contains(where: { $0.chord.root.pitchClass == s.chord.root.pitchClass }) else { return }
-            basic.append(ChordSuggestion(chord: s.chord, numeral: s.numeral, reason: reason, advanced: false))
+        var order: [(Int, String)] = []
+        func want(_ deg: Int, _ reason: String) {
+            if !order.contains(where: { $0.0 == deg }) { order.append((deg, reason)) }
         }
         if let degree {
-            for (next, reason) in moves(from: degree, minor: key.isMinor) { addBasic(next, reason) }
+            for (next, reason) in moves(from: degree, minor: key.isMinor) { want(next, reason) }
         } else if chord.type.id == "7" || chord.type.id == "9" || chord.type.id == "13" {
             // An outside dominant (a secondary dominant): resolve it a fourth up.
             let target = chord.root.pitchClass + 5
-            if let d = key.steps.firstIndex(of: target.semitones(above: key.tonic)) { addBasic(d + 1, "where this dominant wants to go") }
+            if let d = key.steps.firstIndex(of: target.semitones(above: key.tonic)) { want(d + 1, "where this dominant wants to go") }
         }
-        for (deg, reason) in fallbackOrder(minor: key.isMinor) { addBasic(deg, reason) }
-        // Short of plain triads (two were just played): richer versions of the key's chords.
-        for deg in [2, 4, 6, 1, 5, 3] where basic.count < count {
-            guard let s = diatonic(key, deg, seventh: true, style: style), !isRecent(s.chord),
-                  !basic.contains(where: { $0.chord.root.pitchClass == s.chord.root.pitchClass && $0.chord.type == s.chord.type }) else { continue }
-            basic.append(ChordSuggestion(chord: s.chord, numeral: s.numeral, reason: "a richer version in the key", advanced: false))
+        for (deg, reason) in fallbackOrder(minor: key.isMinor) { want(deg, reason) }
+        for deg in 1...7 { want(deg, "in the key") }
+        // A seed that changes with every move and with More ideas.
+        let seed = variation &* 7 &+ history.count &* 3 &+ chord.root.pitchClass.semitones(above: PitchClass(0))
+        if order.count > 2 {
+            let head = order[0]
+            var rest = Array(order.dropFirst())
+            // Keep the closest few moves likely, but turn the order.
+            let shift = seed % rest.count
+            rest = Array(rest[shift...] + rest[..<shift])
+            order = [head] + rest
+        }
+        func variant(_ deg: Int, slot: Int) -> (chord: Chord, numeral: String, note: String)? {
+            guard let triad = diatonic(key, deg, seventh: false, style: style), triad.chord.type.id != "dim" else { return nil }
+            let pick = slot == 0 ? 0 : (seed &+ slot &* 5) % 7
+            let root = triad.chord.root.pitchClass
+            func inKey(_ intervals: [Int]) -> Bool { intervals.allSatisfy { key.scale.contains(root + $0) } }
+            switch pick {
+            case 4:
+                if let s = diatonic(key, deg, seventh: true, style: style) { return (s.chord, s.numeral, "with its 7th") }
+            case 5:
+                if inKey([2, 7]) { return (Chord(root: root, type: .named("sus2"), style: style), triad.numeral + "sus2", "open and airy") }
+            case 6:
+                if triad.chord.type.id == "maj" && inKey([2]) { return (Chord(root: root, type: .named("add9"), style: style), triad.numeral + "add9", "a little sparkle") }
+                if inKey([5, 7]) { return (Chord(root: root, type: .named("sus4"), style: style), triad.numeral + "sus4", "suspended, wants to resolve") }
+            default: break
+            }
+            return (triad.chord, triad.numeral, "")
+        }
+        for item in order where basic.count < count {
+            let (deg, reason) = item
+            guard let v = variant(deg, slot: basic.count) else { continue }
+            if isRecent(v.chord) { continue }
+            // Not the chord on screen in another dress (D, then Dmaj7): another degree instead.
+            if v.chord.root.pitchClass == chord.root.pitchClass { continue }
+            guard !basic.contains(where: { tooClose($0.chord, v.chord) }) else { continue }
+            basic.append(ChordSuggestion(chord: v.chord, numeral: v.numeral, reason: v.note.isEmpty ? reason : reason + ", " + v.note, advanced: false))
+        }
+        // Still short (the chords just played took places): plain triads, then sevenths.
+        for seventh in [false, true] {
+            for (deg, reason) in order where basic.count < count {
+                guard let s = diatonic(key, deg, seventh: seventh, style: style), s.chord.type.id != "dim", !isRecent(s.chord),
+                      !(s.chord.root.pitchClass == chord.root.pitchClass && s.chord.type == chord.type),
+                      !basic.contains(where: { tooClose($0.chord, s.chord) }) else { continue }
+                basic.append(ChordSuggestion(chord: s.chord, numeral: s.numeral, reason: seventh ? "a richer version in the key" : reason, advanced: false))
+            }
         }
 
         // Advanced: ideas from outside plain diatonic triads, picked for variety.
         let target = basic.first?.chord ?? Chord(root: key.tonic, type: .named(key.isMinor ? "m" : "maj"), style: style)
         var pool: [[ChordSuggestion]] = [
-            secondaryDominants(key, targets: basic.map(\.chord), style: style),
+            // Secondary dominants aim at the basic ideas' plain triads (V7/V, not V7/Vadd9).
+            secondaryDominants(key, targets: basic.compactMap { b in
+                key.steps.firstIndex(of: b.chord.root.pitchClass.semitones(above: key.tonic)).flatMap { diatonic(key, $0 + 1, seventh: false, style: style)?.chord }
+            }, style: style),
             borrowed(key, style: style),
             colors(basic, key: key, style: style),
             wildcards(key, chord: chord, target: target, style: style),
