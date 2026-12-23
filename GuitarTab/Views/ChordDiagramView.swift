@@ -24,8 +24,12 @@ struct ChordDiagramView: View {
             // Room at the side for the fret badge ("12fr") clear of a dot on the outer string.
             let roughDot = min((geo.size.width - 60) / CGFloat(strings - 1),
                                (geo.size.height - topSpace - bottomSpace) / CGFloat(visibleFrets)) * 0.78
-            let labelWidth: CGFloat = 32 + max(0, roughDot) / 2
-            let gridWidth = geo.size.width - labelWidth * 2
+            // Only the badge's side is wide; the other side keeps the old margin, so the grid
+            // (and its finger numbers) stays as big as before.
+            let badgeSide: CGFloat = 32 + max(0, roughDot) / 2
+            let otherSide: CGFloat = 26
+            let labelWidth = leftHanded ? otherSide : badgeSide
+            let gridWidth = geo.size.width - badgeSide - otherSide
             let gridHeight = geo.size.height - topSpace - bottomSpace
             let colSpacing = gridWidth / CGFloat(strings - 1)
             let rowSpacing = gridHeight / CGFloat(visibleFrets)
@@ -61,7 +65,7 @@ struct ChordDiagramView: View {
 
                 // The starting fret, always shown (1fr too), so a shape's place is clear at a glance.
                 if startFret >= 1 {
-                    let room = max(24, labelWidth - dot / 2 - 3)
+                    let room = max(24, badgeSide - dot / 2 - 3)
                     FretPositionBadge(fret: startFret, size: 10.5)
                         .fixedSize()
                         .frame(width: room, alignment: leftHanded ? .leading : .trailing)
@@ -94,7 +98,7 @@ struct ChordDiagramView: View {
                     .position(x: x, y: topSpace - 13)
 
                     if let fret = voicing.frets[s], fret > 0 {
-                        NoteDot(marker: marker(string: s, fret: fret), diameter: dot, palette: palette)
+                        NoteDot(marker: marker(string: s, fret: fret), diameter: dot, palette: palette, labelScale: 0.55)
                             .position(x: x, y: rowCenter(fret))
                     }
 
