@@ -1,10 +1,10 @@
 import SwiftUI
 import GuitarKit
 
-/// Improvise mode: play a chord and it stays on screen, with ten chords that would sound
-/// good next (five basic, five advanced), each on its own little fretboard. After the first
-/// chord it listens only for those ten: the one you play lights green, moves up to take the
-/// chord's place, and ten new ideas appear. Start fresh begins again from any chord.
+/// Improvise mode: play a chord and it stays on screen, with fifteen chords that would sound
+/// good next (five basic, five advanced, five inversions), each on its own little fretboard. After the first
+/// chord it listens only for those fifteen: the one you play lights green, moves up to take the
+/// chord's place, and fifteen new ideas appear. Start fresh begins again from any chord.
 struct ImproviseView: View {
     @Environment(AppSettings.self) private var settings
     @Environment(AudioMonitor.self) private var audio
@@ -20,7 +20,7 @@ struct ImproviseView: View {
                     Text("Improvise")
                         .font(.system(size: 30, weight: .bold))
                         .foregroundStyle(Theme.textPrimary)
-                    Text("Play a chord, then any of the 10 ideas below. The one you play becomes your new chord.")
+                    Text("Play a chord, then any of the 15 ideas below. The one you play becomes your new chord.")
                         .font(.system(size: 13))
                         .foregroundStyle(Theme.textSecondary)
                 }
@@ -120,7 +120,7 @@ struct ImproviseView: View {
             loadShapes()
             return
         }
-        // After the first chord, only the ten ideas count.
+        // After the first chord, only the fifteen ideas count.
         guard let option = session.option(matching: chord, notes: notes, whole: whole) else {
             withAnimation(.easeOut(duration: 0.2)) { session.offList = chord }
             return
@@ -151,7 +151,7 @@ struct ImproviseView: View {
         withAnimation(.spring(response: 0.45, dampingFraction: 0.85)) { session.startFresh() }
     }
 
-    /// Finds shapes for the chord on screen and the ten ideas, off the main thread.
+    /// Finds shapes for the chord on screen and the fifteen ideas, off the main thread.
     private func loadShapes() {
         let chords = [session.current].compactMap { $0 } + session.options.map(\.chord)
         for chord in chords where session.voicings[chord.id] == nil && !session.loading.contains(chord.id) {
@@ -184,13 +184,15 @@ final class ImproviseSession {
     private(set) var key: MusicalKey?
     private(set) var basic: [ChordSuggestion] = []
     private(set) var advanced: [ChordSuggestion] = []
-    var options: [ChordSuggestion] { basic + advanced }
+    /// Chords of the key with another chord tone in the bass, for a smooth bass line.
+    private(set) var inversions: [ChordSuggestion] = []
+    var options: [ChordSuggestion] { basic + advanced + inversions }
     /// Which ideas come up; More ideas turns it.
     private var variation = 0
     /// The idea just played, lit green while it moves up.
     private(set) var playedOption: String?
     var moving: Bool { playedOption != nil }
-    /// Something heard that isn't one of the ten.
+    /// Something heard that isn't one of the fifteen.
     var offList: Chord?
     private(set) var stats = ImproviseStats()
     private var shownAt = Date()
@@ -345,11 +347,12 @@ final class ImproviseSession {
     }
 
     private func refresh() {
-        guard let chord = current else { key = nil; basic = []; advanced = []; return }
+        guard let chord = current else { key = nil; basic = []; advanced = []; inversions = []; return }
         let result = Improviser.suggest(after: chord, history: path, variation: variation)
         key = result.key
         basic = result.basic
         advanced = result.advanced
+        inversions = Improviser.inversions(after: chord, history: path, variation: variation, excluding: basic + advanced)
         shownAt = Date()
         // Shapes for the new ideas are spread around the neck.
         for o in options {
@@ -506,7 +509,7 @@ private struct CurrentChordCard: View {
                     .buttonStyle(CardActionStyle())
                     .keyboardShortcut(.rightArrow, modifiers: [])
                     .disabled(session.current == nil)
-                    .help("Ten different ideas for this chord (→)")
+                    .help("Fifteen different ideas for this chord (→)")
                 }
                 if let chord = session.current, let voicing = session.voicing(for: chord) {
                     MiniNeck(chord: chord, voicing: voicing)
@@ -533,7 +536,7 @@ private struct CurrentChordCard: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.85)
         } else {
-            Label(session.current == nil ? "Listening for your first chord" : "Listening for one of the 10 ideas",
+            Label(session.current == nil ? "Listening for your first chord" : "Listening for one of the 15 ideas",
                   systemImage: "waveform")
                 .foregroundStyle(Theme.textSecondary)
                 .font(.system(size: 13.5, weight: .medium))
@@ -581,16 +584,17 @@ private struct PathStrip: View {
     }
 }
 
-// MARK: The ten ideas
+// MARK: The fifteen ideas
 
 private struct OptionsGrid: View {
     @Bindable var session: ImproviseSession
     let moves: Namespace.ID
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 10) {
             row("Basic", note: "Inside the key", items: session.basic)
             row("Advanced", note: "Color, borrowed chords and surprises", items: session.advanced)
+            row("Inversions", note: "Another chord tone in the bass, for a smooth bass line", items: session.inversions)
         }
         .padding(18)
         .glassPanel(cornerRadius: 22)
@@ -600,7 +604,7 @@ private struct OptionsGrid: View {
                     Image(systemName: "sparkles")
                         .font(.system(size: 26, weight: .light))
                         .foregroundStyle(Theme.accent)
-                    Text("Ten ideas appear here after your first chord")
+                    Text("Fifteen ideas appear here after your first chord")
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(Theme.textSecondary)
                 }
@@ -626,7 +630,7 @@ private struct OptionsGrid: View {
                     }
                 }
             }
-            .frame(minHeight: 168, maxHeight: 220)
+            .frame(minHeight: 120, maxHeight: 200)
         }
         .opacity(session.options.isEmpty ? 0 : 1)
     }

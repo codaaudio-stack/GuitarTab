@@ -194,6 +194,20 @@ final class LearnTests: XCTestCase {
 final class ImproviseTests: XCTestCase {
     func chord(_ s: String) -> Chord { parseChord(s)! }
 
+    func testInversionsAreFiveSlashChordsWithSmoothBass() {
+        let c = Chord(root: PitchClass(0), type: .named("maj"))
+        let g = Chord(root: PitchClass(7), type: .named("maj"))
+        for v in 0..<4 {
+            let r = Improviser.suggest(after: c, history: [g, c], variation: v)
+            let inv = Improviser.inversions(after: c, history: [g, c], variation: v, excluding: r.basic + r.advanced)
+            print("[INV", v, inv.map { "\($0.chord.symbol) \($0.numeral) – \($0.reason)" })
+            XCTAssertEqual(inv.count, 5)
+            XCTAssertEqual(Set(inv.map(\.chord.id)).count, 5)
+            XCTAssertTrue(inv.allSatisfy { $0.chord.bassPitch != $0.chord.root.pitchClass })
+            XCTAssertTrue(inv.allSatisfy { r.key.scale.isSuperset(of: $0.chord.pitchClasses) })
+        }
+    }
+
     func testRecentChordsDontComeStraightBack() {
         let g = Chord(root: PitchClass(7), type: .named("maj")), am = Chord(root: PitchClass(9), type: .named("m"))
         let c = Chord(root: PitchClass(0), type: .named("maj"))

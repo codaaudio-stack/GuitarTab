@@ -133,6 +133,66 @@ public enum Improviser {
         return (key, basic, advanced)
     }
 
+    /// Inversions: chords of the key with their 3rd, 5th or 7th in the bass, picked so the
+    /// bass moves smoothly from the chord just played (a step, or staying put), as in a
+    /// walking bass line: C, then G/B, then Am. Ideas already shown as basic or advanced, and
+    /// the chords just played, are left out.
+    public static func inversions(after chord: Chord, history: [Chord], variation: Int = 0, count: Int = 5, excluding shown: [ChordSuggestion] = []) -> [ChordSuggestion] {
+        let key = guessKey(history.isEmpty ? [chord] : history) ?? MusicalKey(tonic: chord.root.pitchClass, isMinor: isMinorish(chord))
+        let style = key.style
+        let recent = Array(history.suffix(2)) + [chord]
+        func same(_ a: Chord, _ b: Chord) -> Bool {
+            a.root.pitchClass == b.root.pitchClass && a.type.id == b.type.id && a.bassPitch == b.bassPitch
+        }
+        let from = chord.bassPitch
+        var scored: [(score: Double, idea: ChordSuggestion)] = []
+        for degree in 1...7 {
+            for seventh in [false, true] {
+                // Sevenths in inversion: the dominant and the ii (V6/5, V4/3, V4/2, ii6/5).
+                if seventh && !(degree == 5 || degree == 2) { continue }
+                guard let s = diatonic(key, degree, seventh: seventh, style: style) else { continue }
+                let tones = s.chord.type.intervals.map { s.chord.root.pitchClass + $0.semitones }
+                let figures = seventh ? ["6/5", "4/3", "4/2"] : ["6", "6/4"]
+                for (i, figure) in figures.enumerated() where i + 1 < tones.count {
+                    let bass = tones[i + 1]
+                    // The diminished triad only in first inversion (vii°6); second inversion
+                    // only on I, IV and V, where it's common (cadential, pedal and passing 6/4).
+                    if s.chord.type.id == "dim" && i > 0 { continue }
+                    if !seventh && i == 1 && ![1, 4, 5].contains(degree) { continue }
+                    let idea = s.chord.withBass(bass, style: style)
+                    if recent.contains(where: { same($0, idea) }) || shown.contains(where: { same($0.chord, idea) }) { continue }
+                    let step = min(bass.semitones(above: from), from.semitones(above: bass))
+                    let name = bass.spelled(style).description.replacingOccurrences(of: "#", with: "♯")
+                        .replacingOccurrences(of: "b", with: "♭")
+                    let move: String
+                    switch step {
+                    case 0: move = "the bass stays on \(name)"
+                    case 1, 2: move = "the bass steps \(bass.semitones(above: from) <= 2 ? "up" : "down") to \(name)"
+                    case 3, 4: move = "the bass moves a third to \(name)"
+                    default: move = "the bass leaps to \(name)"
+                    }
+                    let base = s.numeral.hasSuffix("7") ? String(s.numeral.dropLast()) : s.numeral
+                    var score = [0: 1.0, 1: 0.0, 2: 0.2, 3: 1.2, 4: 1.4][step] ?? 2.5
+                    if i == 1 && !seventh { score += 0.6 }      // 6/4 chords are the spice
+                    if seventh { score += 0.3 }
+                    scored.append((score, ChordSuggestion(chord: idea, numeral: base + figure, reason: move, advanced: true)))
+                }
+            }
+        }
+        scored.sort { $0.score < $1.score }
+        // Variety: the best few, turned by More ideas, one per chord.
+        let pool = Array(scored.prefix(max(count * 2, 8)))
+        var picked: [ChordSuggestion] = []
+        for k in 0..<pool.count where picked.count < count {
+            let s = pool[(k + variation * 2) % pool.count].idea
+            if !picked.contains(where: { $0.chord.root.pitchClass == s.chord.root.pitchClass && $0.chord.type.id == s.chord.type.id }) { picked.append(s) }
+        }
+        for s in scored.map(\.idea) where picked.count < count && !picked.contains(where: { same($0.chord, s.chord) }) { picked.append(s) }
+        return picked.sorted { a, b in
+            (scored.first { same($0.idea.chord, a.chord) }?.score ?? 0) < (scored.first { same($0.idea.chord, b.chord) }?.score ?? 0)
+        }
+    }
+
     /// Common next degrees from each degree, with the reason, best first.
     static func moves(from degree: Int, minor: Bool) -> [(Int, String)] {
         if minor {
