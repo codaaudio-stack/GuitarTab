@@ -78,12 +78,19 @@ public enum Improviser {
         let style = key.style
         let degree = key.steps.firstIndex(of: chord.root.pitchClass.semitones(above: key.tonic)).map { $0 + 1 }
         let playedPCs = Set([chord.root.pitchClass])
+        // The chord just played and the one before it don't come straight back as ideas:
+        // after G then Am, G can return only after one more chord.
+        let recent = Array(history.suffix(2)) + [chord]
+        func isRecent(_ c: Chord) -> Bool {
+            recent.contains { $0.root.pitchClass == c.root.pitchClass && $0.type.id == c.type.id && $0.bassPitch == c.bassPitch }
+        }
 
         // Basic: the usual next steps from this degree, as plain triads in the key.
         var basic: [ChordSuggestion] = []
         func addBasic(_ deg: Int, _ reason: String) {
             guard basic.count < count, let s = diatonic(key, deg, seventh: false, style: style), s.chord.type.id != "dim" else { return }
             guard !playedPCs.contains(s.chord.root.pitchClass) || s.chord.type != chord.type else { return }
+            guard !isRecent(s.chord) else { return }
             guard !basic.contains(where: { $0.chord.root.pitchClass == s.chord.root.pitchClass }) else { return }
             basic.append(ChordSuggestion(chord: s.chord, numeral: s.numeral, reason: reason, advanced: false))
         }
@@ -95,6 +102,12 @@ public enum Improviser {
             if let d = key.steps.firstIndex(of: target.semitones(above: key.tonic)) { addBasic(d + 1, "where this dominant wants to go") }
         }
         for (deg, reason) in fallbackOrder(minor: key.isMinor) { addBasic(deg, reason) }
+        // Short of plain triads (two were just played): richer versions of the key's chords.
+        for deg in [2, 4, 6, 1, 5, 3] where basic.count < count {
+            guard let s = diatonic(key, deg, seventh: true, style: style), !isRecent(s.chord),
+                  !basic.contains(where: { $0.chord.root.pitchClass == s.chord.root.pitchClass && $0.chord.type == s.chord.type }) else { continue }
+            basic.append(ChordSuggestion(chord: s.chord, numeral: s.numeral, reason: "a richer version in the key", advanced: false))
+        }
 
         // Advanced: ideas from outside plain diatonic triads, picked for variety.
         let target = basic.first?.chord ?? Chord(root: key.tonic, type: .named(key.isMinor ? "m" : "maj"), style: style)
@@ -113,7 +126,7 @@ public enum Improviser {
                 let same = advanced.contains { $0.chord.root.pitchClass == s.chord.root.pitchClass && $0.chord.type == s.chord.type }
                 let isPlayed = s.chord.root.pitchClass == chord.root.pitchClass && s.chord.type == chord.type
                 let isBasic = basic.contains { $0.chord.root.pitchClass == s.chord.root.pitchClass && $0.chord.type == s.chord.type }
-                if !same && !isPlayed && !isBasic { advanced.append(s) }
+                if !same && !isPlayed && !isBasic && !isRecent(s.chord) { advanced.append(s) }
             }
             round += 1
         }

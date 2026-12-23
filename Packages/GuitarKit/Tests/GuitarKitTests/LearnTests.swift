@@ -194,6 +194,19 @@ final class LearnTests: XCTestCase {
 final class ImproviseTests: XCTestCase {
     func chord(_ s: String) -> Chord { parseChord(s)! }
 
+    func testRecentChordsDontComeStraightBack() {
+        let g = Chord(root: PitchClass(7), type: .named("maj")), am = Chord(root: PitchClass(9), type: .named("m"))
+        let c = Chord(root: PitchClass(0), type: .named("maj"))
+        for v in 0..<6 {
+            let s = Improviser.suggest(after: am, history: [g, am], variation: v)
+            XCTAssertEqual(s.basic.count, 5); XCTAssertEqual(s.advanced.count, 5)
+            XCTAssertFalse((s.basic + s.advanced).contains { $0.chord.root.pitchClass == g.root.pitchClass && $0.chord.type.id == "maj" }, "no G right after G, Am")
+        }
+        // One more chord later, G may return.
+        let later = Improviser.suggest(after: c, history: [g, am, c])
+        XCTAssertTrue((later.basic + later.advanced).contains { $0.chord.root.pitchClass == g.root.pitchClass })
+    }
+
     func testKeyGuess() {
         XCTAssertEqual(Improviser.guessKey([chord("C"), chord("F"), chord("G")])?.description, "C major")
         XCTAssertEqual(Improviser.guessKey([chord("Am"), chord("Dm"), chord("E")])?.description, "A minor")
