@@ -257,7 +257,10 @@ final class ImproviseSession {
         let byNotes = options.filter { o in
             let extra = pcs.subtracting(o.chord.pitchClasses)
             let colorOnly = extra.count <= 1 && extra.allSatisfy { [2, 5, 9].contains($0.semitones(above: o.chord.root.pitchClass)) }
+            // The lowest note must be one of the idea's own tones, so Am7 (A C E G) isn't
+            // taken as C plus a 6th, nor Em7 as G.
             return o.chord.requiredPitchClasses.isSubset(of: pcs) && colorOnly
+                && o.chord.pitchClasses.contains(bass)
                 && (o.chord.bass == nil || o.chord.bassPitch == bass)
         }
         func fit(_ o: ChordSuggestion) -> Int {
@@ -520,7 +523,7 @@ private struct CurrentChordCard: View {
                 .foregroundStyle(Theme.fifth)
                 .font(.system(size: 14, weight: .bold))
         } else if let off = session.offList {
-            Label("Heard \(off.prettySymbol). Play one of the 10 ideas, or Start fresh for a new chord.", systemImage: "ear")
+            Label("Heard \(off.prettySymbol). Play one of the ideas, or Start fresh.", systemImage: "ear")
                 .foregroundStyle(Theme.second)
                 .font(.system(size: 13, weight: .semibold))
                 .lineLimit(1)
