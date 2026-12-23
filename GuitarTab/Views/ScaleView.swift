@@ -64,6 +64,7 @@ struct ScaleView: View {
             if AudioMonitor.demoScale { playDemo() }
         }
         .onDisappear {
+            session.demoTask?.cancel()
             session.stopHearing()
             session.celebrating = false
             session.targetGeneration = audio.setScaleTarget(pitches: [], scale: [])
@@ -216,9 +217,14 @@ struct ScaleView: View {
 
     /// Testing aid (`--demo-scale`): plays the scale into the checker, range after range.
     private func playDemo() {
-        Task {
-            var time = 0.0
-            while session.targetGeneration == audio.scaleState.generation || session.celebrating {
+        session.demoTask?.cancel()
+        session.demoTask = Task {
+            // Later than any earlier demo, and silent first, so its last note isn't taken as still ringing.
+            var time = ProcessInfo.processInfo.systemUptime
+            audio.scaleTracker.process(note: nil, level: 0, time: time)
+            time += 0.2
+            audio.scaleTracker.process(note: nil, level: 0, time: time)
+            while !Task.isCancelled, session.targetGeneration == audio.scaleState.generation || session.celebrating {
                 let tuning = settings.tuning
                 let next = session.path.map { tuning.midiNote(string: $0.string, fret: $0.fret) }
                     .first { !audio.scaleState.played.contains($0) }
@@ -252,6 +258,7 @@ final class ScaleSession {
     var hearingTask: Task<Void, Never>?
     var playbackError: String?
     @ObservationIgnored let player = ScalePlayer()
+    @ObservationIgnored var demoTask: Task<Void, Never>?
     @ObservationIgnored private var restored = false
 
     @ObservationIgnored private let defaults: UserDefaults
@@ -280,7 +287,8 @@ final class ScaleSession {
         if clean { stats.clean += 1 }
         if stats.streak > personalBest {
             personalBest = stats.streak
-            defaults.set(personalBest, forKey: Self.bestKey)
+            // The demo's streak isn't the player's.
+            if !AudioMonitor.demoScale { defaults.set(personalBest, forKey: Self.bestKey) }
         }
     }
 
