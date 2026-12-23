@@ -133,7 +133,7 @@ struct ImproviseView: View {
                 session.loading.remove(chord.id)
                 session.voicings[chord.id] = found
                 if session.voicingIndex[chord.id] == nil {
-                    session.voicingIndex[chord.id] = ImproviseSession.nearest(found, to: session.handFret)
+                    session.voicingIndex[chord.id] = session.pick(found, for: chord)
                 }
             }
         }
@@ -268,15 +268,34 @@ final class ImproviseSession {
         basic = result.basic
         advanced = result.advanced
         shownAt = Date()
-        // Shapes for the new ideas are picked near the hand.
+        // Shapes for the new ideas are spread around the neck.
         for o in options {
-            if let list = voicings[o.chord.id] { voicingIndex[o.chord.id] = Self.nearest(list, to: handFret) }
+            if let list = voicings[o.chord.id] { voicingIndex[o.chord.id] = pick(list, for: o.chord) }
         }
     }
 
     private static func respelled(_ raw: Chord, style: AccidentalStyle) -> Chord {
         let chord = Chord(root: raw.root.pitchClass, type: raw.type, style: style)
         return raw.bassPitch == raw.root.pitchClass ? chord : chord.withBass(raw.bassPitch, style: style)
+    }
+
+    /// A playable shape for a chord on screen. The ideas are spread over the neck: the first
+    /// basic idea sits where the hand is, the others aim at different positions (open, 3rd,
+    /// 5th, 7th, 8th, 10th fret...), turned by More ideas. Only shapes close to the easiest
+    /// one (or plain barre shapes) count as playable.
+    func pick(_ voicings: [Voicing], for chord: Chord) -> Int {
+        guard !voicings.isEmpty else { return 0 }
+        guard let slot = options.firstIndex(where: { $0.chord.id == chord.id }) else {
+            return Self.nearest(voicings, to: handFret)
+        }
+        let spots = [handFret, 0, 5, 8, 3, 10, 7, 12]
+        let target = slot == 0 ? handFret : spots[(slot + variation) % spots.count]
+        let pool = Array(voicings.prefix(40))
+        let easiest = pool.map(\.difficulty).min() ?? 0
+        // Open chords score near 0, so a fixed floor keeps barre shapes up the neck in play.
+        let playable = pool.indices.filter { pool[$0].difficulty <= max(easiest + 2.5, 5) }
+        func cost(_ i: Int) -> Double { Double(abs(pool[i].baseFret - target)) + 0.15 * Double(i) }
+        return playable.min { cost($0) < cost($1) } ?? 0
     }
 
     /// The easiest shape near the hand: shapes are sorted easiest first, so distance up the
