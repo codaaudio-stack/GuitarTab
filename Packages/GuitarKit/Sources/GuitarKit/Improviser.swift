@@ -135,16 +135,28 @@ public enum Improviser {
             if isRecent(v.chord) { continue }
             // Not the chord on screen in another dress (D, then Dmaj7): another degree instead.
             if v.chord.root.pitchClass == chord.root.pitchClass { continue }
-            guard !basic.contains(where: { tooClose($0.chord, v.chord) }) else { continue }
+            guard !basic.contains(where: { tooClose($0.chord, v.chord) || $0.chord.root.pitchClass == v.chord.root.pitchClass }) else { continue }
             basic.append(ChordSuggestion(chord: v.chord, numeral: v.numeral, reason: v.note.isEmpty ? reason : reason + ", " + v.note, advanced: false))
         }
         // Still short (the chords just played took places): plain triads, then sevenths.
         for seventh in [false, true] {
             for (deg, reason) in order where basic.count < count {
                 guard let s = diatonic(key, deg, seventh: seventh, style: style), s.chord.type.id != "dim", !isRecent(s.chord),
-                      !(s.chord.root.pitchClass == chord.root.pitchClass && s.chord.type == chord.type),
-                      !basic.contains(where: { tooClose($0.chord, s.chord) }) else { continue }
+                      s.chord.root.pitchClass != chord.root.pitchClass,
+                      !basic.contains(where: { tooClose($0.chord, s.chord) || $0.chord.root.pitchClass == s.chord.root.pitchClass }) else { continue }
                 basic.append(ChordSuggestion(chord: s.chord, numeral: s.numeral, reason: seventh ? "a richer version in the key" : reason, advanced: false))
+            }
+        }
+        // Then suspended forms (a sus chord can't pass for the triad next to it).
+        for (deg, reason) in order where basic.count < count {
+            guard let t = diatonic(key, deg, seventh: false, style: style), t.chord.type.id != "dim" else { continue }
+            let root = t.chord.root.pitchClass
+            guard root != chord.root.pitchClass, !basic.contains(where: { $0.chord.root.pitchClass == root }) else { continue }
+            for (type, intervals) in [("sus2", [2, 7]), ("sus4", [5, 7])] where intervals.allSatisfy({ key.scale.contains(root + $0) }) {
+                let c = Chord(root: root, type: .named(type), style: style)
+                guard !isRecent(c), !basic.contains(where: { tooClose($0.chord, c) }) else { continue }
+                basic.append(ChordSuggestion(chord: c, numeral: t.numeral + type, reason: reason + ", suspended", advanced: false))
+                break
             }
         }
 
