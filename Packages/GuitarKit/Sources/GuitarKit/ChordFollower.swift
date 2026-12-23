@@ -8,6 +8,9 @@ public final class ChordFollower: @unchecked Sendable {
         public var sequence = 0
         public var chord: Chord?
         public var time: Double = 0
+        /// The notes (MIDI) clearly heard in that chord, lowest first: tells the shape apart
+        /// from other shapes of the same chord.
+        public var notes: [Int] = []
         public init() {}
     }
 
@@ -28,6 +31,9 @@ public final class ChordFollower: @unchecked Sendable {
     /// Readings pooled into one before naming, so a string that drops out of a single
     /// reading still counts and a faint overtone can be told from a played note.
     public var pool = 8
+    /// How long after naming a chord its notes keep being refined.
+    public var refineTime = 0.4
+    private var shapeFrames: [PolyphonicFrame] = []
     public var debug = false
     private var armedAt: Double = 0
     private var chords: [String: Chord] = [:]
@@ -147,7 +153,18 @@ public final class ChordFollower: @unchecked Sendable {
         guard enabled else { return }
         // A new strum: the level jumps well above the quietest point since the last chord.
         if !armed {
-            if frame.level > max(quietest * 2, 1e-4) { armed = true; recent = []; frames = []; armedAt = time } else { quietest = min(quietest, frame.level) }
+            if frame.level > max(quietest * 2, 1e-4) {
+                armed = true; recent = []; frames = []; armedAt = time; shapeFrames = []
+            } else {
+                quietest = min(quietest, frame.level)
+                // The last strings of a strum (the high ones on a downstroke) can ring out
+                // after the chord is named: keep listening a moment so its notes are complete.
+                if time - state.time <= refineTime, !shapeFrames.isEmpty {
+                    shapeFrames.append(frame)
+                    let notes = Self.playedNotes(Self.pooled(Array(shapeFrames.suffix(pool * 2))))
+                    if notes != state.notes { state.notes = notes }
+                }
+            }
         }
         guard armed, time - armedAt >= settle else { return }
         frames.append(frame)
@@ -167,11 +184,23 @@ public final class ChordFollower: @unchecked Sendable {
         state.sequence += 1
         state.chord = chord
         state.time = time
+        state.notes = Self.playedNotes(Self.pooled(frames))
+        shapeFrames = frames
         armed = false
         quietest = frame.level
         recent = []
         frames = []
         chords = [:]
+    }
+
+    /// Notes that were most likely played: clear enough, and not a faint octave or twelfth
+    /// above another note heard (a string's own 2nd, 3rd or 4th harmonic).
+    static func playedNotes(_ frame: PolyphonicFrame) -> [Int] {
+        let clear = frame.notes.filter { $0.strength >= 0.15 }
+        return clear.filter { n in
+            n.strength >= 0.4 || !clear.contains { m in m.midi < n.midi && [12, 19, 24].contains(n.midi - m.midi) }
+        }
+        .map(\.midi).sorted()
     }
 
     /// One reading from several: each note's strength is its average over the readings

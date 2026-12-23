@@ -50,6 +50,7 @@ struct ImproviseView: View {
         .onAppear {
             audio.acquire()
             audio.followChords(true)
+            session.openNotes = settings.tuning.openNotes
             // Anything the follower counted before now is old news.
             session.seenSequence = audio.followState.sequence
             loadShapes()
@@ -61,9 +62,19 @@ struct ImproviseView: View {
         .onChange(of: audio.followState.sequence) { _, sequence in
             guard sequence != session.seenSequence else { return }
             session.seenSequence = sequence
-            if let chord = audio.followState.chord { heard(chord) }
+            if let chord = audio.followState.chord { heard(chord, notes: audio.followState.notes) }
+        }
+        .onChange(of: audio.followState.notes) { _, notes in
+            // The chord's notes fill in just after it's named; show the shape that matches.
+            guard audio.followState.sequence == session.acceptedSequence, session.refine(notes) else { return }
+            if let chord = session.current, let list = session.voicings[chord.id] {
+                withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                    session.voicingIndex[chord.id] = session.pick(list, for: chord)
+                }
+            }
         }
         .onChange(of: settings.tuningID) { _, _ in
+            session.openNotes = settings.tuning.openNotes
             session.voicings = [:]
             session.voicingIndex = [:]
             loadShapes()
@@ -83,10 +94,12 @@ struct ImproviseView: View {
 
     // MARK: Flow
 
-    private func heard(_ chord: Chord) {
+    private func heard(_ chord: Chord, notes: [Int] = []) {
         guard !session.moving else { return }
+        session.openNotes = settings.tuning.openNotes
         if session.current == nil {
-            withAnimation(.spring(response: 0.45, dampingFraction: 0.85)) { session.start(with: chord) }
+            session.acceptedSequence = session.seenSequence
+            withAnimation(.spring(response: 0.45, dampingFraction: 0.85)) { session.start(with: chord, notes: notes) }
             loadShapes()
             return
         }
@@ -95,7 +108,8 @@ struct ImproviseView: View {
             withAnimation(.easeOut(duration: 0.2)) { session.offList = chord }
             return
         }
-        session.played(option)
+        session.acceptedSequence = session.seenSequence
+        session.played(option, notes: notes)
         // Let the green show, then move it up and deal new ideas.
         Task {
             try? await Task.sleep(for: .milliseconds(850))
@@ -132,7 +146,7 @@ struct ImproviseView: View {
                 }.value
                 session.loading.remove(chord.id)
                 session.voicings[chord.id] = found
-                if session.voicingIndex[chord.id] == nil {
+                if session.voicingIndex[chord.id] == nil || chord.id == session.current?.id {
                     session.voicingIndex[chord.id] = session.pick(found, for: chord)
                 }
             }
@@ -165,6 +179,8 @@ final class ImproviseSession {
     private var shownAt = Date()
     /// Last follower count this page has acted on.
     @ObservationIgnored var seenSequence = 0
+    /// The follower count of the last chord that was taken (the first chord, or an idea).
+    @ObservationIgnored var acceptedSequence = -1
 
     /// Shapes for each chord and which one is shown.
     var voicings: [String: [Voicing]] = [:]
@@ -172,6 +188,12 @@ final class ImproviseSession {
     @ObservationIgnored var loading = Set<String>()
     /// Where the hand is on the neck: ideas are shown near here.
     private(set) var handFret = 0
+    /// The guitar's open strings (MIDI), to turn shapes into notes.
+    @ObservationIgnored var openNotes: [Int] = []
+    /// Notes heard in the chord you played, to show it in the shape you used.
+    @ObservationIgnored private var playedNotes: [Int] = []
+    /// The idea played and how it was heard, until it moves up.
+    @ObservationIgnored private var pendingNotes: [Int] = []
 
     /// Longest run of ideas followed, ever.
     private(set) var personalBest: Int
@@ -190,8 +212,9 @@ final class ImproviseSession {
         return list[min(voicingIndex[chord.id] ?? 0, list.count - 1)]
     }
 
-    func start(with raw: Chord) {
+    func start(with raw: Chord, notes: [Int] = []) {
         let chord = Self.respelled(raw, style: Improviser.guessKey([raw])?.style ?? .sharps)
+        playedNotes = notes
         current = chord
         path = [chord]
         offList = nil
@@ -210,7 +233,17 @@ final class ImproviseSession {
         }
     }
 
-    func played(_ option: ChordSuggestion) {
+    /// Fuller notes for the chord just heard. Returns true when the chord on screen should
+    /// be shown again in a better-matching shape.
+    func refine(_ notes: [Int]) -> Bool {
+        if moving { pendingNotes = notes; return false }
+        guard current != nil else { return false }
+        playedNotes = notes
+        return true
+    }
+
+    func played(_ option: ChordSuggestion, notes: [Int] = []) {
+        pendingNotes = notes
         playedOption = option.id
         offList = nil
         stats.followed += 1
@@ -223,8 +256,11 @@ final class ImproviseSession {
     }
 
     func advance(to option: ChordSuggestion) {
-        if let v = voicing(for: option.chord) { handFret = v.baseFret }
+        playedNotes = pendingNotes
         current = option.chord
+        // Show it the way it was played, and keep the next ideas near there.
+        if let list = voicings[option.chord.id] { voicingIndex[option.chord.id] = pick(list, for: option.chord) }
+        if let v = voicing(for: option.chord) { handFret = v.baseFret }
         path.append(option.chord)
         if path.count > 24 { path.removeFirst(path.count - 24) }
         playedOption = nil
@@ -243,6 +279,7 @@ final class ImproviseSession {
         guard path.count >= 2 else { return }
         path.removeLast()
         current = path.last
+        playedNotes = []
         stats.streak = 0
         offList = nil
         if let c = current, let v = voicing(for: c) { handFret = v.baseFret }
@@ -258,6 +295,7 @@ final class ImproviseSession {
         offList = nil
         stats = ImproviseStats()
         handFret = 0
+        playedNotes = []
         refresh()
     }
 
@@ -285,6 +323,9 @@ final class ImproviseSession {
     /// one (or plain barre shapes) count as playable.
     func pick(_ voicings: [Voicing], for chord: Chord) -> Int {
         guard !voicings.isEmpty else { return 0 }
+        if chord.id == current?.id, !playedNotes.isEmpty, !openNotes.isEmpty {
+            return Self.matching(voicings, notes: playedNotes, openNotes: openNotes)
+        }
         guard let slot = options.firstIndex(where: { $0.chord.id == chord.id }) else {
             return Self.nearest(voicings, to: handFret)
         }
@@ -296,6 +337,29 @@ final class ImproviseSession {
         let playable = pool.indices.filter { pool[$0].difficulty <= max(easiest + 2.5, 5) }
         func cost(_ i: Int) -> Double { Double(abs(pool[i].baseFret - target)) + 0.15 * Double(i) }
         return playable.min { cost($0) < cost($1) } ?? 0
+    }
+
+    /// The shape whose notes best match the notes heard: same chord, but which strings and
+    /// frets. Notes heard that the shape lacks count a little against it, shape notes not
+    /// heard count more.
+    static func matching(_ voicings: [Voicing], notes: [Int], openNotes: [Int]) -> Int {
+        let heard = Set(notes)
+        let pool = Array(voicings.prefix(80))
+        let easiest = pool.map(\.difficulty).min() ?? 0
+        // Only shapes people actually play: odd stretches that happen to fit the notes lose.
+        let playable = pool.indices.filter { pool[$0].difficulty <= max(easiest + 2.5, 5) }
+        func score(_ i: Int) -> Double {
+            let v = pool[i]
+            let list = v.frets.enumerated().compactMap { s, f in f.flatMap { f in openNotes.indices.contains(s) ? openNotes[s] + f : nil } }
+            let played = Set(list)
+            let hit = played.intersection(heard).count
+            let missing = played.subtracting(heard).count
+            let extra = heard.subtracting(played).count
+            // Two strings on the same pitch is rare in a shape someone actually plays.
+            let unison = list.count - played.count
+            return Double(hit) - 0.5 * Double(missing) - 0.3 * Double(extra) - 0.6 * Double(unison) - 0.08 * v.difficulty
+        }
+        return playable.max { score($0) < score($1) } ?? 0
     }
 
     /// The easiest shape near the hand: shapes are sorted easiest first, so distance up the
