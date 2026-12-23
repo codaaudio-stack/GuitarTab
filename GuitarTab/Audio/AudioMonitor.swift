@@ -215,7 +215,7 @@ final class AudioMonitor {
     private var worker: AnalysisWorker?
     private var listeners = 0
     private var deviceObserver: AnyObject?
-    private var timer: Timer?
+    @ObservationIgnored private var timer: Task<Void, Never>?
     private var findPeaks: [Float] = []
     private var findStarted: Date?
 
@@ -223,7 +223,7 @@ final class AudioMonitor {
         self.settings = settings
         refreshDevices()
         deviceObserver = AudioDevices.observeChanges { [weak self] in
-            MainActor.assumeIsolated { self?.devicesChanged() }
+            Task { @MainActor in self?.devicesChanged() }
         }
     }
 
@@ -546,7 +546,7 @@ final class AudioMonitor {
             recordingProgress = nil
             _ = worker?.stopLog()
         }
-        timer?.invalidate()
+        timer?.cancel()
         timer = nil
         worker?.stop()
         worker = nil
@@ -599,12 +599,15 @@ final class AudioMonitor {
     // MARK: UI updates (30 per second)
 
     private func startTimer() {
-        timer?.invalidate()
-        let t = Timer(timeInterval: 1.0 / 30, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.tick() }
+        timer?.cancel()
+        // A main-actor task, not a run loop Timer: the "am I on the main actor" check a Timer's
+        // callback needs has crashed inside the Swift runtime.
+        timer = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                self?.tick()
+                try? await Task.sleep(for: .milliseconds(33), tolerance: .milliseconds(2))
+            }
         }
-        RunLoop.main.add(t, forMode: .common)
-        timer = t
     }
 
     private func tick() {
