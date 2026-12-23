@@ -64,7 +64,7 @@ struct LegendPanel: View {
 
     private func columns(symbols: Bool, fingers: Bool, frets: Bool = true) -> some View {
         HStack(alignment: .top, spacing: 18) {
-            section("Notes in this chord", minWidth: 190) { toneList }
+            section(leavesNotesOut ? "Notes (faded: not in this shape)" : "Notes in this chord", minWidth: 190) { toneList }
             if symbols {
                 divider
                 section("Symbols", minWidth: 160) { dotKey }
@@ -166,16 +166,33 @@ struct LegendPanel: View {
         }
     }
 
+    /// Whether this voicing skips any of the chord's notes.
+    private var leavesNotesOut: Bool {
+        !sounding.isEmpty && toneRows.contains { !sounding.contains($0.1.pitchClass) }
+    }
+
+    /// Row height and gap, tighter for big chords so every row fits the strip's 141 points.
+    private func toneMetrics(rows: Int) -> (height: CGFloat, spacing: CGFloat) {
+        switch rows {
+        case ...5: return (20, 6)
+        case 6: return (19, 4)
+        case 7: return (18, 2)
+        default: return (16, 1.5)
+        }
+    }
+
     /// One row per chord tone: interval, name and note, dimmed when this voicing leaves it out.
     private var toneList: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            ForEach(Array(toneRows.enumerated()), id: \.offset) { _, row in
+        let rows = toneRows
+        let metrics = toneMetrics(rows: rows.count)
+        return VStack(alignment: .leading, spacing: metrics.spacing) {
+            ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
                 let interval = row.0
                 let note = row.1
                 let present = sounding.isEmpty || sounding.contains(note.pitchClass)
                 HStack(spacing: 8) {
                     NumberBadge(text: style == .notes ? note.pretty : interval.description,
-                                degree: interval.degree, neutral: style == .fingers,
+                                degree: interval.degree, neutral: style == .fingers, height: metrics.height,
                                 palette: settings.fretboardShade.palette)
                     Text(chord.bass == note && chord.rootPosition.interval(of: note.pitchClass) == nil
                          ? "Bass · " + interval.fullName : interval.fullName)
@@ -186,13 +203,9 @@ struct LegendPanel: View {
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(Theme.textSecondary)
                 }
+                .frame(height: metrics.height)
                 .opacity(present ? 1 : 0.38)
                 .help(present ? "" : "Left out of this voicing")
-            }
-            if chord.notes.contains(where: { !sounding.isEmpty && !sounding.contains($0.pitchClass) }) {
-                Text("Faded steps are left out of this voicing")
-                    .font(.system(size: 10))
-                    .foregroundStyle(Theme.textTertiary)
             }
         }
     }
@@ -253,12 +266,13 @@ private struct NumberBadge: View {
     let text: String
     var degree = 1
     var neutral = false
+    var height: CGFloat = 20
     var palette: FretboardPalette = .maple
     var body: some View {
         Text(text)
             .font(.system(size: 10.5, weight: .bold))
             .foregroundStyle(neutral ? Theme.textPrimary : palette.degreeText(degree))
-            .frame(minWidth: 20, minHeight: 20)
+            .frame(minWidth: 20, minHeight: height)
             .padding(.horizontal, text.count > 2 ? 3 : 0)
             .background(Capsule().fill(neutral ? Theme.control : palette.degreeColor(degree)))
             .overlay(Capsule().strokeBorder(neutral ? Theme.panelStroke : .clear))
