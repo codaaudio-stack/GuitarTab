@@ -46,7 +46,7 @@ struct ScaleView: View {
                     ScaleControls(session: session) { confirmFresh = true }
                         .frame(width: 360)
                 }
-                .frame(height: 212)
+                .frame(height: 224)
                 fretboard
                 ScaleTabStrip(path: session.path, tuning: settings.tuning, state: audio.scaleState, hearing: session.hearing)
                     .padding(.horizontal, 18)
