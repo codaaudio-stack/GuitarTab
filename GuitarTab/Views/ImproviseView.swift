@@ -496,7 +496,7 @@ private struct OptionsGrid: View {
                     }
                 }
             }
-            .frame(minHeight: 150, maxHeight: 190)
+            .frame(minHeight: 168, maxHeight: 220)
         }
         .opacity(session.options.isEmpty ? 0 : 1)
     }
@@ -522,7 +522,7 @@ private struct OptionCard: View {
                     .minimumScaleFactor(0.6)
                     .matchedGeometryEffect(id: "symbol-" + chord.id, in: moves)
                 Text(option.numeral)
-                    .font(.system(size: 11, weight: .bold).monospaced())
+                    .font(.system(size: 11.5, weight: .semibold))
                     .foregroundStyle(Theme.textTertiary)
                     .lineLimit(1)
                 Spacer(minLength: 0)
@@ -584,11 +584,11 @@ struct MiniNeck: View {
         let barres = settings.labelStyle == .fingers ? voicing.barres.filter { $0.finger == 1 } : []
         GeometryReader { geo in
             let strings = tuning.stringCount
-            let gutter: CGFloat = 18, bottom: CGFloat = 14, top: CGFloat = 4
+            let gutter: CGFloat = 18, bottom: CGFloat = 12, top: CGFloat = 2
             let board = CGRect(x: gutter, y: top, width: geo.size.width - gutter - 4, height: geo.size.height - top - bottom)
             let spacing = board.height / CGFloat(strings)
             let fretW = board.width / CGFloat(span)
-            let dot = min(spacing * 0.86, fretW * 0.62, 22)
+            let dot = min(spacing * 1.0, fretW * 0.7, 24)
             let mirror: (CGFloat) -> CGFloat = { left ? geo.size.width - $0 : $0 }
             let y: (Int) -> CGFloat = { s in board.minY + spacing * (CGFloat(strings - 1 - s) + 0.5) }
             let x: (Int) -> CGFloat = { f in
@@ -664,7 +664,7 @@ private struct ImproviseControls: View {
                 StatTile(value: "\(session.stats.streak)", label: "Streak",
                          note: "Best \(session.personalBest)", noteColor: Theme.fifth)
                     .help("Ideas played in a row. Your longest ever is in green.")
-                StatTile(value: "\(session.stats.followed)", label: "Moves", note: "\(session.path.count) chords")
+                StatTile(value: "\(session.stats.followed)", label: "Moves", note: session.path.count == 1 ? "1 chord" : "\(session.path.count) chords")
                     .help("How many times you played one of the ideas")
                 StatTile(value: session.stats.averageTime.map { String(format: "%.1fs", $0) } ?? "–", label: "Avg time",
                          note: "last 20")
