@@ -38,7 +38,7 @@ struct ScaleView: View {
             case let .failed(message):
                 MessagePanel(symbol: "exclamationmark.triangle", title: "Input unavailable", detail: message)
             default:
-                ScalePickerBar(scale: scale)
+                ScalePickerBar(scale: scale, session: session)
                 HStack(alignment: .top, spacing: 18) {
                     ScaleCard(scale: scale, session: session, state: audio.scaleState,
                               move: move, restart: listen, hear: hear)
@@ -65,6 +65,7 @@ struct ScaleView: View {
         }
         .onDisappear {
             session.demoTask?.cancel()
+            session.choosing = false
             session.stopHearing()
             session.celebrating = false
             session.targetGeneration = audio.setScaleTarget(pitches: [], scale: [])
@@ -87,10 +88,6 @@ struct ScaleView: View {
         } message: {
             Text("This resets your clean streak, ranges completed and times. Your best streak is kept.")
         }
-        .onKeyPress(.leftArrow) { move(up: false); return .handled }
-        .onKeyPress(.rightArrow) { move(up: true); return .handled }
-        .focusable()
-        .focusEffectDisabled()
     }
 
     // MARK: Fretboard
@@ -249,6 +246,8 @@ final class ScaleSession {
     var path: [FretPosition] = []
     var targetGeneration = -1
     var celebrating = false
+    /// The scale list is open. The arrow keys belong to its search field then.
+    var choosing = false
     var stats = ScaleStats()
     /// Most ranges in a row without a wrong note, ever.
     private(set) var personalBest: Int
@@ -314,7 +313,7 @@ struct ScaleStats {
 private struct ScalePickerBar: View {
     @Environment(AppSettings.self) private var settings
     let scale: Scale
-    @State private var choosing = false
+    @Bindable var session: ScaleSession
     @Namespace private var highlight
 
     var body: some View {
@@ -326,7 +325,7 @@ private struct ScalePickerBar: View {
                 }
             }
             Spacer(minLength: 12)
-            Button { choosing.toggle() } label: {
+            Button { session.choosing.toggle() } label: {
                 HStack(spacing: 8) {
                     Image(systemName: "music.note.list").foregroundStyle(Theme.accent)
                     Text(scale.type.name).lineLimit(1)
@@ -343,8 +342,8 @@ private struct ScalePickerBar: View {
             }
             .buttonStyle(.plain)
             .help("Choose from all \(ScaleType.all.count) scales")
-            .popover(isPresented: $choosing, arrowEdge: .bottom) {
-                ScaleList { choosing = false }
+            .popover(isPresented: $session.choosing, arrowEdge: .bottom) {
+                ScaleList { session.choosing = false }
             }
         }
         .padding(.horizontal, 14)
@@ -482,10 +481,12 @@ private struct ScaleCard: View {
                     }
                     Button { move(false) } label: { CardActionLabel(symbol: "arrow.left.to.line", title: "Down") }
                         .buttonStyle(CardActionStyle())
+                        .keyboardShortcut(session.choosing ? nil : KeyboardShortcut(.leftArrow, modifiers: []))
                         .disabled(!session.walker.canMoveDown)
                         .help("Move the range toward the nut (←)")
                     Button { move(true) } label: { CardActionLabel(symbol: "arrow.right.to.line", title: "Up") }
                         .buttonStyle(CardActionStyle())
+                        .keyboardShortcut(session.choosing ? nil : KeyboardShortcut(.rightArrow, modifiers: []))
                         .disabled(!session.walker.canMoveUp)
                         .help("Move the range toward the body (→)")
                     Button(action: restart) { CardActionLabel(symbol: "arrow.counterclockwise", title: "Restart") }
