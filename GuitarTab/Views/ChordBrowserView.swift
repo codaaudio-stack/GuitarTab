@@ -50,13 +50,13 @@ struct ChordBrowserView: View {
                         }
                         .pickerStyle(.segmented)
                         .labelsHidden()
-                        .frame(width: 156)
+                        .fixedSize()
                         Picker("Labels", selection: Bindable(settings).labelStyle) {
                             ForEach(NoteLabelStyle.allCases) { Text($0.title).tag($0) }
                         }
                         .pickerStyle(.segmented)
                         .labelsHidden()
-                        .frame(width: 204)
+                        .fixedSize()
                         Toggle(isOn: Binding(get: { favorites.contains(chord, voicing) },
                                              set: { _ in favorites.toggle(chord, voicing) })) {
                             Image(systemName: favorites.contains(chord, voicing) ? "heart.fill" : "heart")
