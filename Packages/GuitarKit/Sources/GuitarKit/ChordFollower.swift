@@ -19,6 +19,9 @@ public final class ChordFollower: @unchecked Sendable {
         /// The lowest note was clear, with nothing faint below it: a slash chord can be trusted.
         /// A quiet low string (an open Gmaj9's G) can leave the next string looking like the bass.
         public var bassClear = false
+        /// True once the chord was heard strummed (see `confirmStrum`); a chord named from one
+        /// note and its harmonics, or from a melody ringing on, stays false. Bumps `revision`.
+        public var strum = false
         public init() {}
     }
 
@@ -33,6 +36,11 @@ public final class ChordFollower: @unchecked Sendable {
     private let lock = NSLock()
     private var state = State()
     private var armed = true
+    /// The chord's tones struck in this strum (see `confirmStrum`), the last readings, and how
+    /// long after the chord is named its strings may still come in.
+    private var struck: Set<Int> = []
+    private var recentFrames: [PolyphonicFrame] = []
+    public var strumTime = 0.6
     private var quietest: Float = .infinity
     private var recent: [String?] = []
     private var frames: [PolyphonicFrame] = []
@@ -62,6 +70,8 @@ public final class ChordFollower: @unchecked Sendable {
     static let rootFloor: Float = 0.3
     public var debug = false
     private var armedAt: Double = 0
+    /// When each note started, to tell a strum's strings from notes still ringing.
+    private var onsets = NoteOnsets()
     private var chords: [String: Chord] = [:]
 
     public init(enabled: Bool = true) { self.enabled = enabled }
@@ -174,21 +184,26 @@ public final class ChordFollower: @unchecked Sendable {
         let sequence = state.sequence
         state = State(); state.sequence = sequence
         armed = true; armedAt = 0; quietest = .infinity; recent = []; frames = []; chords = [:]; timed = []; track = []; lateDone = true
+        onsets.reset(); recentFrames = []; struck = []
     }
 
     public func reset() {
         lock.lock(); defer { lock.unlock() }
         state = State(); armed = true; armedAt = 0; quietest = .infinity; recent = []; frames = []; chords = [:]; timed = []; track = []; lateDone = true
+        onsets.reset(); recentFrames = []; struck = []
     }
 
     public func process(_ frame: PolyphonicFrame, time: Double) {
         lock.lock(); defer { lock.unlock() }
         guard enabled else { return }
+        onsets.process(frame, time: time)
+        recentFrames.append(frame); if recentFrames.count > 8 { recentFrames.removeFirst() }
         // A new strum: the level jumps well above the quietest point since the last chord.
         if !armed {
             if frame.level > max(quietest * 2, 1e-4) {
-                armed = true; recent = []; frames = []; armedAt = time; shapeFrames = []; timed = []; lateDone = true
+                armed = true; recent = []; frames = []; armedAt = time; shapeFrames = []; timed = []; lateDone = true; struck = []
             } else {
+                confirmStrum(time)
                 if !lateDone {
                     track.append((time, frame))
                     if time - state.time >= lateTime { lateDone = true; lateRename() }
@@ -244,12 +259,27 @@ public final class ChordFollower: @unchecked Sendable {
         state.notes = Self.playedNotes(Self.pooled(frames))
         state.bassClear = Self.bassIsClear(Self.pooled(frames), notes: state.notes)
         shapeFrames = frames
+        struck = []
+        state.strum = false
+        confirmStrum(time)
         track = timed; timed = []; lateDone = false
         armed = false
         quietest = frame.level
         recent = []
         frames = []
         chords = [:]
+    }
+
+    /// Whether the chord named was strummed: three of its tones or more struck together on
+    /// separate strings (a power chord: root and 5th), not one note with its harmonics or a
+    /// melody's notes ringing on. Strings can come in a little after the name; keep looking.
+    private func confirmStrum(_ time: Double) {
+        guard !state.strum, let chord = state.chord, time - state.time <= strumTime else { return }
+        struck.formUnion(ChordRecognizer.struck(recentFrames, onsets: onsets, since: armedAt - ChordRecognizer.strumLead, tones: chord.pitchClasses))
+        let heard = Set(state.notes.map { PitchClass($0) })
+        guard ChordRecognizer.confirmed(chord, struck: struck, style: style, otherTonesHeard: chord.pitchClasses.isSubset(of: heard)) != nil else { return }
+        state.strum = true
+        state.revision += 1
     }
 
     /// Once the strum has rung a while: the notes that were played, told from overtones by how

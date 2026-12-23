@@ -145,6 +145,12 @@ public final class ChordTargetTracker: @unchecked Sendable {
     private var armed = false
     /// The last few frames: a chord needs two strings or more heard over them.
     private var recentFrames: [PolyphonicFrame] = []
+    private var onsets = NoteOnsets()
+    /// When the latest strum began: the level jumped well above its low point since the last one.
+    private var strumAt = -Double.infinity
+    private var lowSinceStrum: Float = .infinity
+    /// The target's tones struck so far in the latest strum (strings come in over a few readings).
+    private var struck: Set<Int> = []
 
     public init() {}
 
@@ -165,6 +171,7 @@ public final class ChordTargetTracker: @unchecked Sendable {
         quietest = .infinity
         armed = false
         recentFrames = []
+        struck = []
         var fresh = State()
         fresh.generation = state.generation + 1
         fresh.target = chord
@@ -192,6 +199,11 @@ public final class ChordTargetTracker: @unchecked Sendable {
         let start = startTime ?? time
         state.playing = !frame.notes.isEmpty
         guard !state.matched else { return }
+        onsets.process(frame, time: time)
+        // Through the strum's own attack the level climbs on: its peak is the mark for the next one.
+        if time - strumAt < 0.3 { lowSinceStrum = max(lowSinceStrum, frame.level) }
+        else if frame.level > max(lowSinceStrum * 2, 1e-4) { strumAt = time; lowSinceStrum = frame.level; struck = [] }
+        else { lowSinceStrum = min(lowSinceStrum, frame.level) }
         guard time - start >= holdoff else { return }
 
         // Arm on a new strum: the level jumps well above the quietest point so far.
@@ -205,6 +217,9 @@ public final class ChordTargetTracker: @unchecked Sendable {
         // One note and its harmonics (an E string's B and G♯ above it) is not a chord, even
         // when the target's tones are all in them (E5, Esus4).
         if hit, ChordRecognizer.chordStrings(recentFrames, tones: chord.pitchClasses) < 2 { hit = false }
+        // Three of its tones struck together (a power chord: root and 5th), in the latest strum.
+        struck.formUnion(ChordRecognizer.struck(recentFrames, onsets: onsets, since: strumAt - ChordRecognizer.strumLead, tones: chord.pitchClasses))
+        if hit, ChordRecognizer.confirmed(chord, struck: struck, otherTonesHeard: matcher.lastCheck?.missing.isEmpty ?? false)?.id != chord.id { hit = false }
         self.matcher = matcher
         // Remember chord tones heard over the last quarter second, so the display doesn't flicker.
         let present = ChordRecognizer.evidence(frame, tones: chord.pitchClasses, lowestNote: lowestNote)

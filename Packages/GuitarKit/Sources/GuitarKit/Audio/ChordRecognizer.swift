@@ -61,7 +61,12 @@ public enum ChordRecognizer {
     /// Chord tones (of `tones`) heard on separate strings over the pooled frames. Under two,
     /// it's one note: never a chord.
     public static func chordStrings(_ frames: [PolyphonicFrame], tones: Set<PitchClass>) -> Int {
-        guard !frames.isEmpty else { return 0 }
+        Set(countedStrings(frames, tones: tones).map { $0 % 12 }).count
+    }
+
+    /// The notes behind `chordStrings`.
+    static func countedStrings(_ frames: [PolyphonicFrame], tones: Set<PitchClass>) -> [Int] {
+        guard !frames.isEmpty else { return [] }
         let pooled = ChordFollower.pooled(frames)
         let strength = Dictionary(pooled.notes.map { ($0.midi, $0.strength) }, uniquingKeysWith: max)
         let fresh = strings(pooled).filter { tones.contains(PitchClass($0)) }
@@ -75,7 +80,7 @@ public enum ChordRecognizer {
             if faint, counted.contains(where: { [0, 5, 7].contains(abs(n - $0) % 12) }) { continue }
             counted.append(n)
         }
-        return Set(counted.map { $0 % 12 }).count
+        return counted
     }
     /// Below this strength, a string a 4th, 5th or octave from a louder one may be its echo.
     public static let sympathetic: Float = 0.3

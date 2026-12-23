@@ -133,6 +133,11 @@ final class AnalysisWorker: @unchecked Sendable {
         }
     }
 
+    /// Names the chord on the tuner: only a strum (three of its tones or more struck together,
+    /// or a power chord's root and 5th), never one note with its harmonics or a melody
+    /// ringing on. The name shows while the strum sounds.
+    private let namer = ChordFollower(enabled: true)
+
     private func handle(_ event: AnalysisEvent, _ stabilizer: inout NoteStabilizer, _ config: Config) {
         switch event {
         case let .pitch(reading, time):
@@ -149,9 +154,11 @@ final class AnalysisWorker: @unchecked Sendable {
             lock.unlock()
         case let .chord(frame, time):
             onChordFrame?(frame, time)
-            let name = frame.notes.count >= 2
-                ? ChordRecognizer.identify(frame, style: config.style, limit: 1, lowestNote: config.lowestNote).first?.chord.prettySymbol
-                : nil
+            namer.style = config.style
+            namer.lowestNote = config.lowestNote
+            namer.process(frame, time: time)
+            let named = namer.read()
+            let name = !frame.notes.isEmpty && named.strum ? named.chord?.prettySymbol : nil
             lock.lock()
             if recordLog != nil {
                 let notes = frame.notes.map { "\($0.midi):\(String(format: "%.2f", $0.strength))" }.joined(separator: " ")

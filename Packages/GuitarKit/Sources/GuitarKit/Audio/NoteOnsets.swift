@@ -1,0 +1,77 @@
+import Foundation
+
+/// When each note last started. A note starts when it rings clearly louder than it did over
+/// the quarter second before: a string picked now, not one left ringing from before (that
+/// one only fades) or one that flickers in and out of the readings as it rings.
+public struct NoteOnsets: Sendable {
+    /// How much louder than before a note must be to count as started.
+    public var rise: Float = 2
+    /// How far back "before" looks.
+    public var lookback = 0.25
+    private var history: [(time: Double, energy: [Int: Float])] = []
+    /// MIDI note → when it last started.
+    public private(set) var started: [Int: Double] = [:]
+
+    public init() {}
+
+    public mutating func process(_ frame: PolyphonicFrame, time: Double) {
+        var energy: [Int: Float] = [:]
+        for n in frame.notes { energy[n.midi] = n.strength * frame.level }
+        history.removeAll { $0.time < time - lookback }
+        for n in frame.notes where n.strength >= 0.15 {
+            let e = energy[n.midi] ?? 0
+            let before = history.lazy.filter { $0.time <= time - 0.03 }.map { $0.energy[n.midi] ?? 0 }.max() ?? 0
+            // The attack of one pick spans several readings: keep its first one.
+            if e >= rise * before, (started[n.midi].map { time - $0 > 0.15 } ?? true) { started[n.midi] = time }
+        }
+        history.append((time, energy))
+    }
+
+    public mutating func reset() { history = []; started = [:] }
+}
+
+extension ChordRecognizer {
+    /// Strings struck in this strum: of `strings` (notes that aren't another's harmonic or a
+    /// faint echo, see `chordStrings`), those of `tones` whose note started since the strum
+    /// began (`since`) and still rings. A note picked earlier and left ringing doesn't count.
+    public static func struck(_ frames: [PolyphonicFrame], onsets: NoteOnsets, since: Double, tones: Set<PitchClass>) -> [Int] {
+        // A pick's first readings are noisy (a burst of notes that are gone 50 ms later): a
+        // string has to still be ringing in the latest readings.
+        let latest = frames.suffix(3)
+        func ringing(_ n: Int) -> Bool { latest.filter { f in f.notes.contains { $0.midi == n && $0.strength >= 0.1 } }.count >= min(2, latest.count) }
+        let candidates = countedStrings(frames, tones: tones).filter(ringing).compactMap { n in onsets.started[n].map { (n, $0) } }
+            .filter { $0.1 >= since }
+            .sorted { $0.1 > $1.1 }
+        return candidates.map(\.0)
+    }
+
+    /// How long before the level jump a strum's first string may have started (the low strings
+    /// of a gentle strum ring before the level has doubled).
+    public static let strumLead = 0.3
+
+    /// The chord as heard, or nil when it wasn't one: three of its tones or more struck together
+    /// on separate strings. A power chord needs its root and 5th; any other chord struck with
+    /// just its root and 5th is heard as that power chord.
+    public static func confirmed(_ chord: Chord, frames: [PolyphonicFrame], onsets: NoteOnsets, since: Double,
+                                 style: AccidentalStyle = .sharps, otherTonesHeard: Bool = false) -> Chord? {
+        confirmed(chord, struck: struck(frames, onsets: onsets, since: since, tones: chord.pitchClasses), style: style, otherTonesHeard: otherTonesHeard)
+    }
+
+    /// The same, from the strings struck (MIDI notes).
+    public static func confirmed<S: Collection>(_ chord: Chord, struck notes: S, style: AccidentalStyle = .sharps,
+                                                otherTonesHeard: Bool = false) -> Chord? where S.Element == Int {
+        let pcs = Set(notes.map { PitchClass($0) })
+        let root = chord.root.pitchClass, fifth = root + 7
+        // A power chord's root and 5th sit on neighbouring strings: a 4th or 5th apart, or an
+        // octave more. Not a high note over an open low string humming along.
+        let powerChord = notes.contains { r in PitchClass(r) == root && notes.contains { f in PitchClass(f) == fifth && abs(f - r) <= 19 } }
+        if chord.type.id == "5" { return powerChord ? chord : nil }
+        if pcs.count >= 3 { return chord }
+        // A root and 5th struck together, with the chord's other tones heard too (quieter: the
+        // 3rd on a high string that rang softly). The strum itself was a real one.
+        if powerChord, otherTonesHeard { return chord }
+        guard powerChord, pcs.count == 2, let five = ChordType.all.first(where: { $0.id == "5" }) else { return nil }
+        let bass = chord.bassPitch
+        return Chord(root: root, type: five, style: style).withBass(bass == root || bass != fifth ? nil : bass, style: style)
+    }
+}

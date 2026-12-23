@@ -63,6 +63,10 @@ struct ImproviseView: View {
             guard sequence != session.seenSequence else { return }
             session.seenSequence = sequence
             session.beginStrum(audio.followState.notes)
+            // Named, but not yet heard strummed (one note and its overtones, or a melody
+            // ringing on): wait. Once it is, the revision below takes it.
+            guard audio.followState.strum else { return }
+            session.strumSequence = sequence
             if let chord = audio.followState.chord { heard(chord, notes: session.heardNotes(now: audio.followState.notes), bassClear: audio.followState.bassClear) }
         }
         .onChange(of: audio.followState.revision) { _, _ in
@@ -70,8 +74,12 @@ struct ImproviseView: View {
             // Gmaj9). Before it was an idea or the first chord: try it again. If it was the
             // first chord, show the fuller one.
             let state = audio.followState
-            guard state.sequence == session.seenSequence, let chord = state.chord, !session.moving else { return }
-            if state.sequence != session.acceptedSequence {
+            guard state.sequence == session.seenSequence, let chord = state.chord, !session.moving, state.strum else { return }
+            if session.strumSequence != state.sequence {
+                // Just heard strummed: take it as it was named.
+                session.strumSequence = state.sequence
+                if state.sequence != session.acceptedSequence { heard(chord, notes: session.heardNotes(now: state.notes), bassClear: state.bassClear) }
+            } else if state.sequence != session.acceptedSequence {
                 // Once the strum has settled, its notes were told from overtones by how they
                 // faded: use them alone, and an idea must be whole.
                 if state.settled { heard(chord, notes: state.notes, whole: true, bassClear: state.bassClear) }
@@ -86,6 +94,12 @@ struct ImproviseView: View {
             // the open E arrives). Keep count, so a renamed chord is checked against every note
             // heard more than once this strum. Checking on every change let overtones through.
             if audio.followState.sequence == session.seenSequence { session.countStrum(notes) }
+            // Waiting on a fuller idea: look again as the notes fill in, and once they hold
+            // still, decide.
+            if session.holding, audio.followState.sequence == session.seenSequence, let chord = audio.followState.chord {
+                heard(chord, notes: session.heardNotes(now: notes), bassClear: audio.followState.bassClear)
+                if session.holding { waitForQuiet() }
+            }
             // The chord's notes fill in just after it's named; show the shape that matches.
             guard audio.followState.sequence == session.acceptedSequence, session.refine(notes) else { return }
             if let chord = session.current, let list = session.voicings[chord.id] {
@@ -112,7 +126,7 @@ struct ImproviseView: View {
 
     // MARK: Flow
 
-    private func heard(_ chord: Chord, notes: [Int] = [], whole: Bool = false, bassClear: Bool = true) {
+    private func heard(_ chord: Chord, notes: [Int] = [], whole: Bool = false, bassClear: Bool = true, settled: Bool = false) {
         guard !session.moving else { return }
         session.openNotes = settings.tuning.openNotes
         if session.current == nil {
@@ -122,10 +136,19 @@ struct ImproviseView: View {
             return
         }
         // After the first chord, only the fifteen ideas count.
-        guard let option = session.option(matching: chord, notes: notes, whole: whole, bassClear: bassClear) else {
-            withAnimation(.easeOut(duration: 0.2)) { session.offList = chord }
+        guard let option = session.option(matching: chord, notes: notes, whole: whole, bassClear: bassClear, notesFirst: settled) else {
+            if !session.holding { withAnimation(.easeOut(duration: 0.2)) { session.offList = chord } }
             return
         }
+        // A fuller idea on screen holds every note heard and one or two more: the strum may
+        // still be ringing in (Gmaj7 heard before its F♯ arrives, with Gmaj7/F♯ an idea).
+        // Wait until the notes hold still, then decide.
+        if !settled, !whole, session.fuller(than: option, heard: chord, notes: notes, bassClear: bassClear) != nil {
+            if !session.holding { session.holding = true; waitForQuiet() }
+            return
+        }
+        session.holding = false
+        session.quietCheck?.cancel()
         session.acceptedSequence = session.seenSequence
         session.played(option, notes: notes)
         // Let the green show, then move it up and deal new ideas.
@@ -133,6 +156,20 @@ struct ImproviseView: View {
             try? await Task.sleep(for: .milliseconds(850))
             withAnimation(.spring(response: 0.55, dampingFraction: 0.85)) { session.advance(to: option) }
             loadShapes()
+        }
+    }
+
+    /// While holding: once the notes have held still a moment, the strum is in. Take the
+    /// idea its notes make.
+    private func waitForQuiet() {
+        session.quietCheck?.cancel()
+        let sequence = session.seenSequence
+        session.quietCheck = Task {
+            try? await Task.sleep(for: .seconds(ImproviseSession.quietTime))
+            guard !Task.isCancelled, session.holding, session.seenSequence == sequence,
+                  audio.followState.sequence == sequence, let chord = audio.followState.chord else { return }
+            session.holding = false
+            heard(chord, notes: session.heardNotes(now: audio.followState.notes), bassClear: audio.followState.bassClear, settled: true)
         }
     }
 
@@ -222,7 +259,17 @@ final class ImproviseSession {
     @ObservationIgnored private var playedNotes: [Int] = []
     /// How many updates of the latest strum each note was in.
     @ObservationIgnored private var strumCounts: [Int: Int] = [:]
-    func beginStrum(_ notes: [Int]) { strumCounts = [:]; countStrum(notes) }
+    func beginStrum(_ notes: [Int]) {
+        strumCounts = [:]; countStrum(notes)
+        holding = false; quietCheck?.cancel()
+    }
+    /// The follower count of the last chord heard strummed.
+    @ObservationIgnored var strumSequence = -1
+    /// Waiting for a strum to ring in, as a fuller idea may be on the way.
+    @ObservationIgnored var holding = false
+    @ObservationIgnored var quietCheck: Task<Void, Never>?
+    /// How long the notes must hold still before a held strum is decided.
+    static let quietTime = 0.15
     func countStrum(_ notes: [Int]) { for n in notes { strumCounts[n, default: 0] += 1 } }
     /// The notes now, plus any heard in at least two updates of this strum.
     func heardNotes(now: [Int]) -> [Int] {
@@ -260,10 +307,13 @@ final class ImproviseSession {
 
     /// The idea that matches what was heard. A bare root and fifth (the third didn't ring
     /// out) matches a major or minor idea on that root, the basic one first.
-    func option(matching heard: Chord, notes: [Int] = [], whole: Bool = false, bassClear: Bool = true) -> ChordSuggestion? {
+    /// With `notesFirst`, the notes decide when they hold tones the name lacks (the name was
+    /// given before they rang in).
+    func option(matching heard: Chord, notes: [Int] = [], whole: Bool = false, bassClear: Bool = true, notesFirst: Bool = false) -> ChordSuggestion? {
         // A slash-chord idea (an inversion) counts only when the bass was clearly the lowest note.
         let options = bassClear ? self.options : self.options.filter { $0.chord.bass == nil }
-        if let exact = options.first(where: { $0.chord.sameSound(as: heard) }) { return exact }
+        let nameBehind = notesFirst && !Set(notes.map { PitchClass($0) }).isSubset(of: heard.pitchClasses)
+        if !nameBehind, let exact = options.first(where: { $0.chord.sameSound(as: heard) }) { return exact }
         // The same notes under another name (A D F♯ G E is both D(add9,add11)/A and A13sus4):
         // an idea whose tones cover what was played, and nothing played outside them.
         let pcs = notes.isEmpty ? heard.pitchClasses : Set(notes.map { PitchClass($0) })
@@ -288,6 +338,18 @@ final class ImproviseSession {
         return options.first { o in
             o.chord.root.pitchClass == heard.root.pitchClass && o.chord.bass == nil && heard.bass == nil
                 && ["maj", "m"].contains(o.chord.type.id)
+        }
+    }
+
+    /// Another idea that holds every note heard and one or two more, with the heard bass as
+    /// one of its tones: the strum may still be ringing in.
+    func fuller(than got: ChordSuggestion, heard: Chord, notes: [Int], bassClear: Bool) -> ChordSuggestion? {
+        let options = bassClear ? self.options : self.options.filter { $0.chord.bass == nil }
+        let pcs = notes.isEmpty ? heard.pitchClasses : Set(notes.map { PitchClass($0) })
+        let bass = notes.min().map { PitchClass($0) } ?? heard.bassPitch
+        return options.first { o in
+            o.id != got.id && o.chord.pitchClasses.isStrictSuperset(of: pcs) && o.chord.pitchClasses.count - pcs.count <= 2
+                && o.chord.pitchClasses.contains(bass) && (o.chord.bass == nil || o.chord.bassPitch == bass)
         }
     }
 
@@ -352,6 +414,7 @@ final class ImproviseSession {
         playedOption = nil
         offList = nil
         stats = ImproviseStats()
+        holding = false; quietCheck?.cancel()
         handFret = 0
         playedNotes = []
         refresh()
