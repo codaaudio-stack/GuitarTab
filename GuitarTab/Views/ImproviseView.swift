@@ -113,7 +113,7 @@ struct ImproviseView: View {
             return
         }
         // After the first chord, only the ten ideas count.
-        guard let option = session.option(matching: chord) else {
+        guard let option = session.option(matching: chord, notes: notes) else {
             withAnimation(.easeOut(duration: 0.2)) { session.offList = chord }
             return
         }
@@ -233,8 +233,24 @@ final class ImproviseSession {
 
     /// The idea that matches what was heard. A bare root and fifth (the third didn't ring
     /// out) matches a major or minor idea on that root, the basic one first.
-    func option(matching heard: Chord) -> ChordSuggestion? {
+    func option(matching heard: Chord, notes: [Int] = []) -> ChordSuggestion? {
         if let exact = options.first(where: { $0.chord.sameSound(as: heard) }) { return exact }
+        // The same notes under another name (A D F♯ G E is both D(add9,add11)/A and A13sus4):
+        // an idea whose tones cover what was played, and nothing played outside them.
+        let pcs = notes.isEmpty ? heard.pitchClasses : Set(notes.map { PitchClass($0) })
+        let bass = notes.min().map { PitchClass($0) } ?? heard.bassPitch
+        // One added color tone of your own (an open string's 9th, 11th or 6th) still counts:
+        // D A D F♯ G with the high E open is still the Dadd11 idea.
+        let byNotes = options.filter { o in
+            let extra = pcs.subtracting(o.chord.pitchClasses)
+            let colorOnly = extra.count <= 1 && extra.allSatisfy { [2, 5, 9].contains($0.semitones(above: o.chord.root.pitchClass)) }
+            return o.chord.requiredPitchClasses.isSubset(of: pcs) && colorOnly
+                && (o.chord.bass == nil || o.chord.bassPitch == bass)
+        }
+        func fit(_ o: ChordSuggestion) -> Int {
+            (o.chord.bassPitch == bass ? 2 : 0) + (pcs.isSubset(of: o.chord.pitchClasses) ? 1 : 0)
+        }
+        if let best = byNotes.max(by: { fit($0) < fit($1) }) { return best }
         guard heard.type.id == "5" else { return nil }
         return options.first { o in
             o.chord.root.pitchClass == heard.root.pitchClass && o.chord.bassPitch == heard.bassPitch
