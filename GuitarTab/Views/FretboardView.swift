@@ -3,7 +3,7 @@ import GuitarKit
 
 /// A note dot drawn on the fretboard or a chord diagram.
 struct FretMarker: Identifiable, Hashable {
-    enum Status: Hashable { case idle, glowing, dimmed }
+    enum Status: Hashable { case idle, glowing, dimmed, played }
 
     let string: Int
     let fret: Int
@@ -75,6 +75,8 @@ struct FretboardView: View {
     var leftHanded = false
     /// A fret range to tint, used by Scale mode.
     var highlightRange: ClosedRange<Int>? = nil
+    /// Off when Scale mode puts its range selector where the fret numbers go.
+    var showFretNumbers = true
 
     var body: some View {
         let palette = settings.fretboardShade.palette
@@ -100,11 +102,13 @@ struct FretboardView: View {
                 }
 
                 // Fret numbers
-                ForEach(1...fretCount, id: \.self) { f in
-                    Text("\(f)")
-                        .font(.system(size: 10, weight: .medium).monospacedDigit())
-                        .foregroundStyle(highlightRange?.contains(f) == true ? Theme.textPrimary : Theme.textSecondary)
-                        .position(x: layout.noteX(f), y: layout.board.maxY + 16)
+                if showFretNumbers {
+                    ForEach(1...fretCount, id: \.self) { f in
+                        Text("\(f)")
+                            .font(.system(size: 10, weight: .medium).monospacedDigit())
+                            .foregroundStyle(highlightRange?.contains(f) == true ? Theme.textPrimary : Theme.textSecondary)
+                            .position(x: layout.noteX(f), y: layout.board.maxY + 16)
+                    }
                 }
 
                 // Barres
@@ -250,6 +254,13 @@ struct NoteDot: View {
                 .padding(2)
         }
         .frame(width: diameter, height: diameter)
+        .overlay {
+            // Already played in this run: a bright ring around the dot.
+            if marker.state == .played {
+                Circle().inset(by: -3).stroke(Theme.fifth, lineWidth: 3)
+                    .shadow(color: Theme.fifth.opacity(0.7), radius: 4)
+            }
+        }
         .shadow(color: color.opacity(marker.state == .glowing ? 0.9 : 0), radius: marker.state == .glowing ? 14 : 0)
         .scaleEffect(marker.state == .glowing ? 1.18 : 1)
         .opacity(marker.state == .dimmed ? 0.35 : 1)

@@ -108,8 +108,7 @@ struct PracticeView: View {
                     case .chords: ChordBrowserView()
                     case .learn: LearnView()
                     case .improvise: ImproviseView()
-                    case .scales: ModePlaceholderView(section: .scales, phase: 4,
-                                                      detail: "Pick any scale and a fret range. Notes glow as you play them, then repeat or move to the next range.")
+                    case .scales: ScaleView()
                     case .tuner: TunerView()
                     }
                 }
@@ -146,37 +145,6 @@ struct TuningBadge: View {
         .buttonStyle(.plain)
     }
 }
-
-struct ModePlaceholderView: View {
-    let section: AppSection
-    let phase: Int
-    let detail: String
-
-    var body: some View {
-        VStack(spacing: 16) {
-            Image(systemName: section.symbol)
-                .font(.system(size: 46, weight: .light))
-                .foregroundStyle(Theme.accent)
-            Text(section.title + " mode")
-                .font(.system(size: 30, weight: .bold))
-                .foregroundStyle(Theme.textPrimary)
-            Text(detail)
-                .font(.system(size: 14))
-                .foregroundStyle(Theme.textSecondary)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: 420)
-            Text("Coming in phase \(phase)")
-                .font(.system(size: 11, weight: .bold))
-                .foregroundStyle(Theme.accent)
-                .padding(.horizontal, 12).padding(.vertical, 6)
-                .background(Capsule().fill(Theme.accent.opacity(0.12)))
-        }
-        .padding(40)
-        .glassPanel(cornerRadius: 28)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-}
-
 
 /// "Favorite chords" in the sidebar: a folder that opens downward and scrolls once it's long.
 /// Clicking a chord opens it on the Chords page, in its saved shape.

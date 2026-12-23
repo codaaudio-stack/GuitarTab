@@ -37,6 +37,9 @@ final class AnalysisWorker: @unchecked Sendable {
     let skippedSamples = SharedInt(0)
     /// Called on the analysis thread for every chord frame (for practice modes).
     var onChordFrame: (@Sendable (PolyphonicFrame, Double) -> Void)?
+    /// Called on the analysis thread for every single-note reading: the steady note, its level
+    /// and the stream time.
+    var onNote: (@Sendable (Int?, Float, Double) -> Void)?
 
     init(engine: AudioInputEngine, config: Config) {
         self.engine = engine
@@ -134,6 +137,7 @@ final class AnalysisWorker: @unchecked Sendable {
         switch event {
         case let .pitch(reading, time):
             let note = stabilizer.update(reading)
+            onNote?(note, reading?.level ?? 0, time)
             lock.lock()
             if recordLog != nil {
                 let r = reading.map { String(format: "%.2f Hz clarity %.3f level %.5f", $0.frequency, $0.clarity, $0.level) } ?? "none"
@@ -374,6 +378,23 @@ final class AudioMonitor {
         followState = chordFollower.read()
     }
 
+    // MARK: Scale notes (Scale mode)
+
+    /// Checks single notes against the scale range on screen, on the analysis thread.
+    @ObservationIgnored let scaleTracker = ScaleTracker()
+    private(set) var scaleState = ScaleTracker.State()
+
+    /// Testing aid: with `--demo-scale` the Scales page plays itself, so the live input is ignored.
+    static let demoScale = CommandLine.arguments.contains("--demo-scale")
+
+    /// Starts checking for these pitches in any order (empty stops). Returns the generation.
+    @discardableResult
+    func setScaleTarget(pitches: Set<Int>, scale: Set<PitchClass>) -> Int {
+        let generation = scaleTracker.setTarget(pitches: pitches, scale: scale)
+        scaleState = scaleTracker.read()
+        return generation
+    }
+
     // MARK: Listen-back
 
     /// Output route chosen for the active output device: first channel and stereo.
@@ -501,6 +522,10 @@ final class AudioMonitor {
                 tracker.process(frame, time: time)
                 follower.process(frame, time: time)
             }
+            let scales = scaleTracker
+            if !Self.demoScale {
+                worker.onNote = { note, level, time in scales.process(note: note, level: level, time: time) }
+            }
             worker.start()
             self.worker = worker
             status = .running
@@ -602,6 +627,8 @@ final class AudioMonitor {
         if target != targetState { targetState = target }
         let follow = chordFollower.read()
         if follow != followState { followState = follow }
+        let scale = scaleTracker.read()
+        if scale != scaleState { scaleState = scale }
         pumpRecording()
 
         if findingGuitar, let started = findStarted {

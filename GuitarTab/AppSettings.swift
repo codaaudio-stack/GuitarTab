@@ -48,6 +48,20 @@ final class AppSettings {
     /// Learn mode's Level Up: every 10 in a streak nudges the mix toward Advanced.
     var learnLevelUp: Bool { didSet { defaults.set(learnLevelUp, forKey: Keys.learnLevelUp) } }
 
+    /// Scale mode: the scale and fret range to practise.
+    var scaleRoot: Int { didSet { defaults.set(scaleRoot, forKey: Keys.scaleRoot) } }
+    var scaleTypeID: String { didSet { defaults.set(scaleTypeID, forKey: Keys.scaleType) } }
+    var scaleLowFret: Int { didSet { defaults.set(scaleLowFret, forKey: Keys.scaleLowFret) } }
+    var scaleHighFret: Int { didSet { defaults.set(scaleHighFret, forKey: Keys.scaleHighFret) } }
+    /// After a range is played through: move to the next one, or repeat it.
+    var scaleMovesOn: Bool { didSet { defaults.set(scaleMovesOn, forKey: Keys.scaleMovesOn) } }
+    var scaleOrder: RangeOrder { didSet { defaults.set(scaleOrder.rawValue, forKey: Keys.scaleOrder) } }
+    /// Dots show note names or intervals (scales have no set fingering).
+    var scaleShowsIntervals: Bool { didSet { defaults.set(scaleShowsIntervals, forKey: Keys.scaleShowsIntervals) } }
+    /// Show every place each note can be played, not just the one path in the tab.
+    var scaleShowsAll: Bool { didSet { defaults.set(scaleShowsAll, forKey: Keys.scaleShowsAll) } }
+    var scaleFavorites: [String] { didSet { defaults.set(scaleFavorites, forKey: Keys.scaleFavorites) } }
+
     var tuning: Tuning { Tuning.preset(id: tuningID) ?? .standard }
 
     init(defaults: UserDefaults = .standard) {
@@ -70,6 +84,16 @@ final class AppSettings {
         learnLevel = defaults.object(forKey: Keys.learnLevel) as? Double ?? 0.15
         learnShowShape = defaults.object(forKey: Keys.learnShowShape) as? Bool ?? true
         learnLevelUp = defaults.object(forKey: Keys.learnLevelUp) as? Bool ?? false
+        scaleRoot = defaults.object(forKey: Keys.scaleRoot) as? Int ?? 9
+        let savedScale = defaults.string(forKey: Keys.scaleType) ?? ""
+        scaleTypeID = ScaleType.byID[savedScale] == nil ? "minorPent" : savedScale
+        scaleLowFret = defaults.object(forKey: Keys.scaleLowFret) as? Int ?? 5
+        scaleHighFret = defaults.object(forKey: Keys.scaleHighFret) as? Int ?? 8
+        scaleMovesOn = defaults.object(forKey: Keys.scaleMovesOn) as? Bool ?? false
+        scaleOrder = RangeOrder(rawValue: defaults.string(forKey: Keys.scaleOrder) ?? "") ?? .downThenUp
+        scaleShowsIntervals = defaults.bool(forKey: Keys.scaleShowsIntervals)
+        scaleShowsAll = defaults.bool(forKey: Keys.scaleShowsAll)
+        scaleFavorites = defaults.stringArray(forKey: Keys.scaleFavorites) ?? []
     }
 
     private enum Keys {
@@ -90,5 +114,14 @@ final class AppSettings {
         static let learnLevel = "learnLevel"
         static let learnShowShape = "learnShowShape"
         static let learnLevelUp = "learnLevelUp"
+        static let scaleRoot = "scaleRoot"
+        static let scaleType = "scaleTypeID"
+        static let scaleLowFret = "scaleLowFret"
+        static let scaleHighFret = "scaleHighFret"
+        static let scaleMovesOn = "scaleMovesOn"
+        static let scaleOrder = "scaleOrder"
+        static let scaleShowsIntervals = "scaleShowsIntervals"
+        static let scaleShowsAll = "scaleShowsAll"
+        static let scaleFavorites = "scaleFavorites"
     }
 }

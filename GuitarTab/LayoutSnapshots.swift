@@ -11,6 +11,13 @@ enum LayoutSnapshots {
     static func runIfRequested() {
         let args = ProcessInfo.processInfo.arguments
         guard let i = args.firstIndex(of: "--layout-snapshots"), i + 1 < args.count else { return }
+        // Otherwise AppKit can take the folder for a document to open, and no window appears.
+        // Set as if on the command line, because AppKit registers its own default over ours.
+        let defaults = UserDefaults.standard
+        var given = defaults.volatileDomain(forName: UserDefaults.argumentDomain)
+        given["NSTreatUnknownArgumentsAsOpen"] = "NO"
+        defaults.removeVolatileDomain(forName: UserDefaults.argumentDomain)
+        defaults.setVolatileDomain(given, forName: UserDefaults.argumentDomain)
         let dir = URL(fileURLWithPath: (args[i + 1] as NSString).expandingTildeInPath, isDirectory: true)
         Task { @MainActor in
             try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
