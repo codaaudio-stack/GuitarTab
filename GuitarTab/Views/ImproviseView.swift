@@ -64,6 +64,19 @@ struct ImproviseView: View {
             session.seenSequence = sequence
             if let chord = audio.followState.chord { heard(chord, notes: audio.followState.notes) }
         }
+        .onChange(of: audio.followState.revision) { _, _ in
+            // More strings rang in after the chord was named, and the name grew (Gsus2 to
+            // Gmaj9). Before it was an idea or the first chord: try it again. If it was the
+            // first chord, show the fuller one.
+            let state = audio.followState
+            guard state.sequence == session.seenSequence, let chord = state.chord, !session.moving else { return }
+            if state.sequence != session.acceptedSequence {
+                heard(chord, notes: state.notes)
+            } else if session.path.count == 1 {
+                withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { session.start(with: chord, notes: state.notes) }
+                loadShapes()
+            }
+        }
         .onChange(of: audio.followState.notes) { _, notes in
             // The chord's notes fill in just after it's named; show the shape that matches.
             guard audio.followState.sequence == session.acceptedSequence, session.refine(notes) else { return }

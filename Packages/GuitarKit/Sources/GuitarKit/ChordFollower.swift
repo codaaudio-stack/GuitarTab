@@ -11,6 +11,8 @@ public final class ChordFollower: @unchecked Sendable {
         /// The notes (MIDI) clearly heard in that chord, lowest first: tells the shape apart
         /// from other shapes of the same chord.
         public var notes: [Int] = []
+        /// Goes up when the same strum's name is refined (more strings rang in).
+        public var revision = 0
         public init() {}
     }
 
@@ -168,8 +170,22 @@ public final class ChordFollower: @unchecked Sendable {
                 // after the chord is named: keep listening a moment so its notes are complete.
                 if time - state.time <= refineTime, !shapeFrames.isEmpty {
                     shapeFrames.append(frame)
-                    let notes = Self.playedNotes(Self.pooled(Array(shapeFrames.suffix(pool * 2))))
+                    let window = Array(shapeFrames.suffix(pool * 2))
+                    let pooled = Self.pooled(window)
+                    let notes = Self.playedNotes(pooled)
                     if notes != state.notes { state.notes = notes }
+                    // The name too: if the late strings add chord tones (G A D, then F♯ and B:
+                    // Gsus2 becomes Gmaj9), the fuller name replaces it, same strum.
+                    if let current = state.chord, shapeFrames.count % 3 == 0 {
+                        let guesses = pooled.notes.count >= 3 ? ChordRecognizer.identify(pooled, style: style, limit: 6, lowestNote: lowestNote) : []
+                        let overtones = Self.faintFifths(pooled, sources: window)
+                        if let better = Self.withThird(Self.name(guesses, overtones: overtones, style: style, pooled: pooled), pooled: pooled, frames: window, style: style),
+                           better.id != current.id, better.root.pitchClass == current.root.pitchClass,
+                           better.pitchClasses.isStrictSuperset(of: current.pitchClasses) {
+                            state.chord = better
+                            state.revision += 1
+                        }
+                    }
                 }
             }
         }
