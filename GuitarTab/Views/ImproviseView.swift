@@ -621,6 +621,7 @@ private struct OptionCard: View {
                 .font(.system(size: 11, weight: .medium))
                 .foregroundStyle(Theme.textSecondary)
                 .lineLimit(1)
+                .minimumScaleFactor(0.8)
                 .truncationMode(.tail)
                 .help(option.reason)
             if let voicing {
