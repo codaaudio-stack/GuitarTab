@@ -761,7 +761,7 @@ struct MiniNeck: View {
                             .position(x: mirror(board.minX - 9), y: y(s))
                     }
                 }
-                if first > 1 {
+                if first >= 1 {
                     FretPositionBadge(fret: first, size: 11)
                         .position(x: mirror(board.minX + fretW * 0.5), y: board.maxY + 10)
                 }
