@@ -6,7 +6,7 @@ import SwiftUI
 /// then quits. The app draws its own window, so no permission is needed.
 @MainActor
 enum LayoutSnapshots {
-    static let pages = ["chords", "learn", "improvise", "scales", "tuner", "sound"]
+    static let pages = ["chords", "learn", "improvise", "improvise-demo", "scales", "tuner", "sound"]
 
     static func runIfRequested() {
         let args = ProcessInfo.processInfo.arguments
@@ -22,8 +22,14 @@ enum LayoutSnapshots {
                                              height: max(size.height, window.contentMinSize.height)))
                 log += "\(name): content \(Int(window.contentLayoutRect.width))×\(Int(window.contentLayoutRect.height)), min \(Int(window.contentMinSize.width))×\(Int(window.contentMinSize.height))\n"
                 for page in pages {
-                    NotificationCenter.default.post(name: .layoutSnapshotSelect, object: page)
-                    try? await Task.sleep(for: .milliseconds(1200))
+                    if page == "improvise-demo" {
+                        // Improvise with a chord played, to see the eight ideas filled in.
+                        NotificationCenter.default.post(name: .layoutSnapshotDemo, object: nil)
+                        try? await Task.sleep(for: .milliseconds(2500))
+                    } else {
+                        NotificationCenter.default.post(name: .layoutSnapshotSelect, object: page)
+                        try? await Task.sleep(for: .milliseconds(1200))
+                    }
                     let view = window.contentView?.superview ?? window.contentView
                     guard let view, let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { continue }
                     view.cacheDisplay(in: view.bounds, to: rep)
@@ -38,4 +44,5 @@ enum LayoutSnapshots {
 
 extension Notification.Name {
     static let layoutSnapshotSelect = Notification.Name("layoutSnapshotSelect")
+    static let layoutSnapshotDemo = Notification.Name("layoutSnapshotDemo")
 }

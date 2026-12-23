@@ -1,16 +1,17 @@
 import SwiftUI
 import GuitarKit
 
-/// Improvise mode: play any chord and it suggests eight musical next chords, four basic moves
-/// inside the key and four advanced or unusual ones. Built from the same parts as Learn.
+/// Improvise mode: play a chord and it stays on screen, with eight chords that would sound
+/// good next (four basic, four advanced), each on its own little fretboard. After the first
+/// chord it listens only for those eight: the one you play lights green, moves up to take the
+/// chord's place, and eight new ideas appear. Start fresh begins again from any chord.
 struct ImproviseView: View {
     @Environment(AppSettings.self) private var settings
     @Environment(AudioMonitor.self) private var audio
-    @Environment(Favorites.self) private var favorites
 
     /// Kept outside the view, so leaving Improvise and coming back resumes where you were.
     @Environment(ImproviseSession.self) private var session
-    @State private var confirmFresh = false
+    @Namespace private var moves
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -19,7 +20,7 @@ struct ImproviseView: View {
                     Text("Improvise")
                         .font(.system(size: 30, weight: .bold))
                         .foregroundStyle(Theme.textPrimary)
-                    Text("Play any chord. It suggests where to go next: 4 basic moves and 4 adventurous ones.")
+                    Text("Play a chord, then any of the 8 ideas below. The one you play becomes your new chord.")
                         .font(.system(size: 13))
                         .foregroundStyle(Theme.textSecondary)
                 }
@@ -34,19 +35,15 @@ struct ImproviseView: View {
                 MessagePanel(symbol: "exclamationmark.triangle", title: "Input unavailable", detail: message)
             default:
                 HStack(alignment: .top, spacing: 18) {
-                    PlayedCard(session: session, goBack: goBack, moreIdeas: moreIdeas)
+                    CurrentChordCard(session: session, moves: moves, goBack: goBack, moreIdeas: moreIdeas)
                         .frame(maxWidth: .infinity)
-                    ImproviseControls(session: session) { confirmFresh = true }
-                        .frame(width: 360)
+                    ImproviseControls(session: session, startFresh: startFresh)
+                        .frame(width: 340)
                 }
-                .frame(height: 206)
-                SuggestionsPanel(session: session, select: select)
-                shapePanel
-                    .frame(maxWidth: .infinity, minHeight: 180, maxHeight: 290)
-                    .padding(18)
-                    .glassPanel(cornerRadius: 22)
+                .frame(height: 214)
+                OptionsGrid(session: session, moves: moves)
+                    .frame(maxHeight: .infinity, alignment: .top)
             }
-            Spacer(minLength: 0)
         }
         .padding(.horizontal, 28)
         .padding(.bottom, 20)
@@ -55,7 +52,7 @@ struct ImproviseView: View {
             audio.followChords(true)
             // Anything the follower counted before now is old news.
             session.seenSequence = audio.followState.sequence
-            if let shown = session.shownChord, session.voicings[shown.id] == nil { loadVoicings(for: shown) }
+            loadShapes()
         }
         .onDisappear {
             audio.followChords(false)
@@ -68,13 +65,15 @@ struct ImproviseView: View {
         }
         .onChange(of: settings.tuningID) { _, _ in
             session.voicings = [:]
-            if let shown = session.shownChord { loadVoicings(for: shown) }
+            session.voicingIndex = [:]
+            loadShapes()
         }
-        .alert("Start fresh?", isPresented: $confirmFresh) {
-            Button("Start fresh", role: .destructive) { session.startFresh() }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("This clears the chords you've played, the suggestions and this session's counts. Your best follow streak is kept.")
+        .onReceive(NotificationCenter.default.publisher(for: .layoutSnapshotDemo)) { _ in
+            // Layout snapshots: a G chord, as if played.
+            if let major = ChordType.all.first(where: { $0.id == "maj" }) {
+                session.startFresh()
+                heard(Chord(root: PitchClass(7), type: major))
+            }
         }
         .onKeyPress(.leftArrow) { goBack(); return .handled }
         .onKeyPress(.rightArrow) { moreIdeas(); return .handled }
@@ -82,117 +81,62 @@ struct ImproviseView: View {
         .focusEffectDisabled()
     }
 
-    // MARK: Shape
-
-    @ViewBuilder private var shapePanel: some View {
-        if let chord = session.shownChord {
-            if let voicing = session.shownVoicing {
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack(spacing: 10) {
-                        Text(session.selected == nil ? "You played" : "Try next")
-                            .font(.system(size: 11, weight: .bold))
-                            .tracking(0.5)
-                            .textCase(.uppercase)
-                            .foregroundStyle(Theme.textTertiary)
-                        Text(chord.prettySymbol)
-                            .font(.system(size: 15, weight: .bold))
-                            .foregroundStyle(Theme.textPrimary)
-                        Text(chord.displayName)
-                            .font(.system(size: 12.5))
-                            .foregroundStyle(Theme.textSecondary)
-                            .lineLimit(1)
-                        HeartButton(on: favorites.contains(chord, voicing), size: 15) { favorites.toggle(chord, voicing) }
-                            .help("Favorite this chord and shape")
-                        Spacer()
-                        if let options = session.voicings[chord.id], options.count > 1 {
-                            ShapeStepper(count: options.count, index: session.voicingIndex[chord.id] ?? 0) { i in
-                                withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
-                                    session.voicingIndex[chord.id] = i
-                                    session.handFret = options[i].baseFret
-                                }
-                            }
-                        }
-                    }
-                    HStack(spacing: 18) {
-                        FretboardView(
-                            tuning: settings.tuning,
-                            fretCount: settings.fretCount,
-                            markers: ChordMarkers.markers(for: voicing, chord: chord, tuning: settings.tuning, style: settings.labelStyle),
-                            barres: settings.labelStyle == .fingers ? voicing.barres.filter { $0.finger == 1 } : [],
-                            mutedStrings: Set(voicing.frets.indices.filter { voicing.frets[$0] == nil }),
-                            leftHanded: settings.leftHanded)
-                        ChordDiagramView(voicing: voicing, chord: chord, tuning: settings.tuning,
-                                         labelStyle: settings.labelStyle, leftHanded: settings.leftHanded,
-                                         palette: settings.fretboardShade.palette)
-                            .frame(width: 170)
-                    }
-                }
-                .transition(.opacity)
-            } else {
-                ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-        } else {
-            VStack(spacing: 10) {
-                Image(systemName: "guitars")
-                    .font(.system(size: 30, weight: .light))
-                    .foregroundStyle(Theme.accent)
-                Text("Strum a chord to get going")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(Theme.textPrimary)
-                Text("Click a suggestion to see its shape here.")
-                    .font(.system(size: 12.5))
-                    .foregroundStyle(Theme.textSecondary)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
-    }
-
     // MARK: Flow
 
-    private func heard(_ raw: Chord) {
-        let followed = session.suggestions.contains { $0.chord.sameSound(as: raw) }
-        session.record(raw, followed: followed)
-        if let shown = session.shownChord { loadVoicings(for: shown) }
-        for s in session.suggestions where session.voicings[s.chord.id] == nil { loadVoicings(for: s.chord) }
-    }
-
-    private func select(_ suggestion: ChordSuggestion) {
-        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
-            session.selected = session.selected == suggestion.id ? nil : suggestion.id
+    private func heard(_ chord: Chord) {
+        guard !session.moving else { return }
+        if session.current == nil {
+            withAnimation(.spring(response: 0.45, dampingFraction: 0.85)) { session.start(with: chord) }
+            loadShapes()
+            return
         }
-        if let shown = session.shownChord, session.voicings[shown.id] == nil { loadVoicings(for: shown) }
+        // After the first chord, only the eight ideas count.
+        guard let option = session.option(matching: chord) else {
+            withAnimation(.easeOut(duration: 0.2)) { session.offList = chord }
+            return
+        }
+        session.played(option)
+        // Let the green show, then move it up and deal new ideas.
+        Task {
+            try? await Task.sleep(for: .milliseconds(850))
+            withAnimation(.spring(response: 0.55, dampingFraction: 0.85)) { session.advance(to: option) }
+            loadShapes()
+        }
     }
 
     private func goBack() {
-        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { session.undo() }
+        guard !session.moving else { return }
+        withAnimation(.spring(response: 0.45, dampingFraction: 0.85)) { session.undo() }
+        loadShapes()
     }
 
     private func moreIdeas() {
+        guard !session.moving else { return }
         withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { session.moreIdeas() }
-        for s in session.suggestions where session.voicings[s.chord.id] == nil { loadVoicings(for: s.chord) }
+        loadShapes()
     }
 
-    /// Finds the chord's shapes off the main thread and picks the one nearest the hand.
-    private func loadVoicings(for chord: Chord) {
-        guard session.loading.insert(chord.id).inserted else { return }
-        let tuning = settings.tuning
-        Task {
-            let found = await Task.detached(priority: .userInitiated) {
-                VoicingGenerator.voicings(for: chord, tuning: tuning)
-            }.value
-            session.loading.remove(chord.id)
-            session.voicings[chord.id] = found
-            if session.voicingIndex[chord.id] == nil {
-                session.voicingIndex[chord.id] = ImproviseSession.nearest(found, to: session.handFret)
+    private func startFresh() {
+        withAnimation(.spring(response: 0.45, dampingFraction: 0.85)) { session.startFresh() }
+    }
+
+    /// Finds shapes for the chord on screen and the eight ideas, off the main thread.
+    private func loadShapes() {
+        let chords = [session.current].compactMap { $0 } + session.options.map(\.chord)
+        for chord in chords where session.voicings[chord.id] == nil && !session.loading.contains(chord.id) {
+            session.loading.insert(chord.id)
+            let tuning = settings.tuning
+            Task {
+                let found = await Task.detached(priority: .userInitiated) {
+                    VoicingGenerator.voicings(for: chord, tuning: tuning)
+                }.value
+                session.loading.remove(chord.id)
+                session.voicings[chord.id] = found
+                if session.voicingIndex[chord.id] == nil {
+                    session.voicingIndex[chord.id] = ImproviseSession.nearest(found, to: session.handFret)
+                }
             }
         }
-    }
-}
-
-private extension Chord {
-    /// The same chord whatever its spelling (C♯ or D♭).
-    func sameSound(as other: Chord) -> Bool {
-        root.pitchClass == other.root.pitchClass && type.id == other.type.id && bassPitch == other.bassPitch
     }
 }
 
@@ -202,22 +146,23 @@ private extension Chord {
 @MainActor
 @Observable
 final class ImproviseSession {
-    /// Chords played, oldest first, spelled in the key.
-    var history: [Chord] = []
-    var key: MusicalKey?
-    var basic: [ChordSuggestion] = []
-    var advanced: [ChordSuggestion] = []
-    var suggestions: [ChordSuggestion] { basic + advanced }
+    /// The chord on screen. After the first, it only changes when you play one of the ideas.
+    private(set) var current: Chord?
+    /// Chords you moved through, oldest first, the current one last.
+    private(set) var path: [Chord] = []
+    private(set) var key: MusicalKey?
+    private(set) var basic: [ChordSuggestion] = []
+    private(set) var advanced: [ChordSuggestion] = []
+    var options: [ChordSuggestion] { basic + advanced }
     /// Which ideas come up; More ideas turns it.
-    var variation = 0
-    /// Hold: keep these eight suggestions while you try them, whatever you play.
-    var holding = false
-    /// The suggestion shown on the fretboard (nil: the chord just played).
-    var selected: String?
-    /// The suggestion that was just played, lit up for a moment.
-    var justFollowed: String?
-    var celebrating = false
-    var stats = ImproviseStats()
+    private var variation = 0
+    /// The idea just played, lit green while it moves up.
+    private(set) var playedOption: String?
+    var moving: Bool { playedOption != nil }
+    /// Something heard that isn't one of the eight.
+    var offList: Chord?
+    private(set) var stats = ImproviseStats()
+    private var shownAt = Date()
     /// Last follower count this page has acted on.
     @ObservationIgnored var seenSequence = 0
 
@@ -225,10 +170,10 @@ final class ImproviseSession {
     var voicings: [String: [Voicing]] = [:]
     var voicingIndex: [String: Int] = [:]
     @ObservationIgnored var loading = Set<String>()
-    /// Where the hand is on the neck: shapes for new chords are picked near here.
-    var handFret = 0
+    /// Where the hand is on the neck: ideas are shown near here.
+    private(set) var handFret = 0
 
-    /// Longest run of suggestions followed, ever.
+    /// Longest run of ideas followed, ever.
     private(set) var personalBest: Int
     @ObservationIgnored private let defaults: UserDefaults
     private static let bestKey = "improvisePersonalBest"
@@ -238,157 +183,186 @@ final class ImproviseSession {
         personalBest = defaults.integer(forKey: Self.bestKey)
     }
 
-    var current: Chord? { history.last }
-    var previous: Chord? { history.count >= 2 ? history[history.count - 2] : nil }
+    var previous: Chord? { path.count >= 2 ? path[path.count - 2] : nil }
 
-    var shownChord: Chord? {
-        if let selected, let s = suggestions.first(where: { $0.id == selected }) { return s.chord }
-        return current
+    func voicing(for chord: Chord) -> Voicing? {
+        guard let list = voicings[chord.id], !list.isEmpty else { return nil }
+        return list[min(voicingIndex[chord.id] ?? 0, list.count - 1)]
     }
 
-    var shownVoicing: Voicing? {
-        guard let chord = shownChord, let options = voicings[chord.id], !options.isEmpty else { return nil }
-        return options[min(voicingIndex[chord.id] ?? 0, options.count - 1)]
+    func start(with raw: Chord) {
+        let chord = Self.respelled(raw, style: Improviser.guessKey([raw])?.style ?? .sharps)
+        current = chord
+        path = [chord]
+        offList = nil
+        handFret = 0
+        refresh()
     }
 
-    func record(_ raw: Chord, followed: Bool) {
-        let style = key?.style ?? .sharps
-        var chord = Chord(root: raw.root.pitchClass, type: raw.type, style: style)
-        if raw.bassPitch != raw.root.pitchClass { chord = chord.withBass(raw.bassPitch, style: style) }
-        // The hand is now where this chord's shown shape was, if it was on screen.
-        if let options = voicings[chord.id], let i = voicingIndex[chord.id], options.indices.contains(i) {
-            handFret = options[i].baseFret
-        }
-        history.append(chord)
-        if history.count > 24 { history.removeFirst(history.count - 24) }
-        stats.played += 1
-        if !suggestions.isEmpty {
-            if followed {
-                stats.followed += 1
-                stats.streak += 1
-                if stats.streak > personalBest {
-                    personalBest = stats.streak
-                    defaults.set(personalBest, forKey: Self.bestKey)
-                }
-                justFollowed = suggestions.first { $0.chord.sameSound(as: chord) }?.id
-                celebrating = true
-                let mark = stats.played
-                Task { @MainActor in
-                    try? await Task.sleep(for: .milliseconds(1200))
-                    if self.stats.played == mark { self.celebrating = false; self.justFollowed = nil }
-                }
-            } else {
-                stats.streak = 0
-            }
-        }
-        if !holding || suggestions.isEmpty {
-            selected = nil
-            refresh()
+    /// The idea that matches what was heard. A bare root and fifth (the third didn't ring
+    /// out) matches a major or minor idea on that root, the basic one first.
+    func option(matching heard: Chord) -> ChordSuggestion? {
+        if let exact = options.first(where: { $0.chord.sameSound(as: heard) }) { return exact }
+        guard heard.type.id == "5" else { return nil }
+        return options.first { o in
+            o.chord.root.pitchClass == heard.root.pitchClass && o.chord.bassPitch == heard.bassPitch
+                && ["maj", "m"].contains(o.chord.type.id)
         }
     }
 
-    func refresh() {
-        guard let chord = current else { key = nil; basic = []; advanced = []; return }
-        let result = Improviser.suggest(after: chord, history: history, variation: variation)
-        key = result.key
-        basic = result.basic
-        advanced = result.advanced
+    func played(_ option: ChordSuggestion) {
+        playedOption = option.id
+        offList = nil
+        stats.followed += 1
+        stats.streak += 1
+        stats.times.append(Date().timeIntervalSince(shownAt))
+        if stats.streak > personalBest {
+            personalBest = stats.streak
+            defaults.set(personalBest, forKey: Self.bestKey)
+        }
+    }
+
+    func advance(to option: ChordSuggestion) {
+        if let v = voicing(for: option.chord) { handFret = v.baseFret }
+        current = option.chord
+        path.append(option.chord)
+        if path.count > 24 { path.removeFirst(path.count - 24) }
+        playedOption = nil
+        variation = 0
+        refresh()
     }
 
     func moreIdeas() {
         guard current != nil else { return }
         variation += 1
-        selected = nil
         refresh()
     }
 
-    /// Drops the last chord, for when it was misheard or you changed your mind.
+    /// Back to the chord before, with fresh ideas for it.
     func undo() {
-        guard history.count >= 2 else { return }
-        history.removeLast()
-        selected = nil
+        guard path.count >= 2 else { return }
+        path.removeLast()
+        current = path.last
+        stats.streak = 0
+        offList = nil
+        if let c = current, let v = voicing(for: c) { handFret = v.baseFret }
         refresh()
     }
 
+    /// Clears the chord so the next one you play starts a new run. The best streak stays.
     func startFresh() {
-        history = []
+        current = nil
+        path = []
         variation = 0
-        selected = nil
-        justFollowed = nil
-        celebrating = false
+        playedOption = nil
+        offList = nil
         stats = ImproviseStats()
+        handFret = 0
         refresh()
+    }
+
+    private func refresh() {
+        guard let chord = current else { key = nil; basic = []; advanced = []; return }
+        let result = Improviser.suggest(after: chord, history: path, variation: variation)
+        key = result.key
+        basic = result.basic
+        advanced = result.advanced
+        shownAt = Date()
+        // Shapes for the new ideas are picked near the hand.
+        for o in options {
+            if let list = voicings[o.chord.id] { voicingIndex[o.chord.id] = Self.nearest(list, to: handFret) }
+        }
+    }
+
+    private static func respelled(_ raw: Chord, style: AccidentalStyle) -> Chord {
+        let chord = Chord(root: raw.root.pitchClass, type: raw.type, style: style)
+        return raw.bassPitch == raw.root.pitchClass ? chord : chord.withBass(raw.bassPitch, style: style)
     }
 
     /// The easiest shape near the hand: shapes are sorted easiest first, so distance up the
     /// neck is traded off against how far down the list a shape is.
     static func nearest(_ voicings: [Voicing], to fret: Int) -> Int {
         guard !voicings.isEmpty else { return 0 }
-        let pool = voicings.prefix(12)
-        return pool.indices.min { a, b in
-            cost(pool[a], index: a, fret: fret) < cost(pool[b], index: b, fret: fret)
-        } ?? 0
-    }
-
-    private static func cost(_ v: Voicing, index: Int, fret: Int) -> Double {
-        Double(abs(v.baseFret - fret)) + 0.6 * Double(index)
+        let pool = Array(voicings.prefix(12))
+        func cost(_ i: Int) -> Double { Double(abs(pool[i].baseFret - fret)) + 0.6 * Double(i) }
+        return pool.indices.min { cost($0) < cost($1) } ?? 0
     }
 }
 
 struct ImproviseStats {
-    var played = 0
     var followed = 0
     var streak = 0
-    var followRate: Int? { played > 1 ? Int((Double(followed) / Double(played - 1) * 100).rounded()) : nil }
+    var times: [Double] = []
+    var averageTime: Double? { times.isEmpty ? nil : times.suffix(20).reduce(0, +) / Double(min(times.count, 20)) }
 }
 
-// MARK: Played card
+private extension Chord {
+    /// The same chord whatever its spelling (C♯ or D♭).
+    func sameSound(as other: Chord) -> Bool {
+        root.pitchClass == other.root.pitchClass && type.id == other.type.id && bassPitch == other.bassPitch
+    }
+}
 
-private struct PlayedCard: View {
+// MARK: Current chord
+
+private struct CurrentChordCard: View {
     @Environment(Favorites.self) private var favorites
     @Bindable var session: ImproviseSession
+    let moves: Namespace.ID
     let goBack: () -> Void
     let moreIdeas: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .firstTextBaseline, spacing: 14) {
+        HStack(alignment: .top, spacing: 18) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("YOUR CHORD")
+                    .font(.system(size: 10, weight: .bold))
+                    .tracking(0.6)
+                    .foregroundStyle(Theme.textTertiary)
                 if let chord = session.current {
-                    Text(chord.prettySymbol)
-                        .font(.system(size: 56, weight: .semibold))
-                        .tracking(-1)
-                        .foregroundStyle(session.celebrating ? Theme.fifth : Theme.textPrimary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.5)
-                        .contentTransition(.numericText())
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(chord.displayName + (chord.inversionName.map { " · " + $0 } ?? ""))
-                            .font(.system(size: 15, weight: .medium))
+                    HStack(alignment: .firstTextBaseline, spacing: 12) {
+                        Text(chord.prettySymbol)
+                            .font(.system(size: 54, weight: .semibold))
+                            .tracking(-1)
+                            .foregroundStyle(Theme.textPrimary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.5)
+                            .matchedGeometryEffect(id: "symbol-" + chord.id, in: moves)
+                        HeartButton(on: favorites.contains(chord, session.voicing(for: chord))) {
+                            favorites.toggle(chord, session.voicing(for: chord))
+                        }
+                        .help("Favorite this chord and shape")
+                    }
+                    HStack(spacing: 8) {
+                        Text(chord.displayName)
+                            .font(.system(size: 14, weight: .medium))
                             .foregroundStyle(Theme.textSecondary)
                             .lineLimit(1)
                         if let key = session.key {
-                            Text("Sounds like \(key.description)")
+                            Text(key.description)
                                 .font(.system(size: 11.5, weight: .bold))
                                 .foregroundStyle(Theme.accent)
                                 .padding(.horizontal, 8)
                                 .padding(.vertical, 3)
                                 .background(Capsule().fill(Theme.accent.opacity(0.14)))
+                                .help("The key your chords seem to be in")
                         }
                     }
-                    let voicing = session.voicings[chord.id].flatMap { list in
-                        session.voicingIndex[chord.id].flatMap { list.indices.contains($0) ? list[$0] : nil }
-                    }
-                    HeartButton(on: favorites.contains(chord, voicing)) { favorites.toggle(chord, voicing) }
-                        .help("Favorite this chord")
                 } else {
-                    Text("–")
-                        .font(.system(size: 56, weight: .semibold))
-                        .foregroundStyle(Theme.textTertiary)
-                    Text("Waiting for your first chord")
-                        .font(.system(size: 15, weight: .medium))
+                    Text("Play any chord")
+                        .font(.system(size: 34, weight: .semibold))
+                        .foregroundStyle(Theme.textPrimary)
+                    Text("It stays here while you pick where to go next.")
+                        .font(.system(size: 13))
                         .foregroundStyle(Theme.textSecondary)
                 }
-                Spacer()
+                Spacer(minLength: 0)
+                PathStrip(path: session.path)
+                feedback
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            VStack(alignment: .trailing, spacing: 10) {
                 HStack(spacing: 8) {
                     let prevName = session.previous?.prettySymbol
                     Button(action: goBack) {
@@ -396,221 +370,278 @@ private struct PlayedCard: View {
                     }
                     .buttonStyle(CardActionStyle())
                     .disabled(session.previous == nil)
-                    .help(prevName.map { "Go back to \($0) and its ideas, dropping the last chord (←)" } ?? "Go back to the chord before (←)")
-                    Button { session.holding.toggle() } label: {
-                        CardActionLabel(symbol: session.holding ? "pin.fill" : "pin", title: session.holding ? "Holding" : "Hold")
-                    }
-                    .buttonStyle(CardActionStyle(on: session.holding))
-                    .help("Keep these eight ideas on screen while you try them out")
+                    .help(prevName.map { "Go back to \($0) and new ideas for it (←)" } ?? "Go back to the chord before (←)")
                     Button(action: moreIdeas) {
                         CardActionLabel(symbol: "sparkles", title: "More ideas")
                     }
                     .buttonStyle(CardActionStyle())
                     .disabled(session.current == nil)
-                    .help("Show different ideas for this chord (→)")
+                    .help("Eight different ideas for this chord (→)")
+                }
+                if let chord = session.current, let voicing = session.voicing(for: chord) {
+                    MiniNeck(chord: chord, voicing: voicing)
+                        .frame(maxHeight: .infinity)
+                } else {
+                    Spacer(minLength: 0)
                 }
             }
-            .animation(.spring(response: 0.35, dampingFraction: 0.8), value: session.current?.id)
-
-            HistoryStrip(history: session.history)
-
-            feedback
-            Spacer(minLength: 0)
+            .frame(width: 300)
         }
-        .padding(22)
+        .padding(20)
         .glassPanel(cornerRadius: 22)
     }
 
     @ViewBuilder private var feedback: some View {
-        if session.celebrating {
-            Label("Nice move! You followed a suggestion", systemImage: "checkmark.circle.fill")
+        if session.moving {
+            Label("Nice move!", systemImage: "checkmark.circle.fill")
                 .foregroundStyle(Theme.fifth)
                 .font(.system(size: 14, weight: .bold))
-        } else if session.holding {
-            Label("Holding these ideas. Play any of them.", systemImage: "pin")
-                .foregroundStyle(Theme.accent)
-                .font(.system(size: 14, weight: .semibold))
+        } else if let off = session.offList {
+            Label("Heard \(off.prettySymbol). Play one of the 8 ideas, or Start fresh for a new chord.", systemImage: "ear")
+                .foregroundStyle(Theme.second)
+                .font(.system(size: 13, weight: .semibold))
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
         } else {
-            Label(session.current == nil ? "Strum any chord" : "Listening… play a suggestion or anything you like",
+            Label(session.current == nil ? "Listening for your first chord" : "Listening for one of the 8 ideas",
                   systemImage: "waveform")
                 .foregroundStyle(Theme.textSecondary)
-                .font(.system(size: 14, weight: .medium))
+                .font(.system(size: 13.5, weight: .medium))
         }
     }
 }
 
-/// The last few chords played, oldest on the left.
-private struct HistoryStrip: View {
-    let history: [Chord]
+/// The chords you moved through, oldest on the left, the current one lit.
+private struct PathStrip: View {
+    let path: [Chord]
 
     var body: some View {
-        HStack(spacing: 6) {
-            Text("PLAYED")
-                .font(.system(size: 9.5, weight: .bold))
-                .tracking(0.5)
-                .foregroundStyle(Theme.textTertiary)
-                .frame(width: 52, alignment: .leading)
-            if history.isEmpty {
-                Text("Your chords will line up here")
-                    .font(.system(size: 12))
-                    .foregroundStyle(Theme.textTertiary)
-            }
-            ViewThatFits(in: .horizontal) {
-                chips(10)
-                chips(7)
-                chips(5)
-                chips(3)
-            }
-            Spacer(minLength: 0)
+        ViewThatFits(in: .horizontal) {
+            chips(8)
+            chips(6)
+            chips(4)
+            chips(2)
         }
-        .frame(height: 28)
+        .frame(height: 26, alignment: .leading)
+        .opacity(path.count > 1 ? 1 : 0)
     }
 
     private func chips(_ n: Int) -> some View {
-        let items = Array(history.suffix(n).enumerated())
-        let total = items.count
+        let items = Array(path.suffix(n).enumerated())
         return HStack(spacing: 6) {
             ForEach(items, id: \.offset) { i, chord in
-                let last = i == total - 1
+                let last = i == items.count - 1
+                if i > 0 {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 9, weight: .bold))
+                        .foregroundStyle(Theme.textTertiary)
+                }
                 Text(chord.prettySymbol)
-                    .font(.system(size: 12.5, weight: last ? .bold : .semibold))
+                    .font(.system(size: 12, weight: last ? .bold : .semibold))
                     .foregroundStyle(last ? Theme.onAccent : Theme.controlText)
                     .lineLimit(1)
                     .fixedSize()
-                    .padding(.horizontal, 10)
-                    .frame(height: 26)
-                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(last ? Theme.accent : Theme.control))
-                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .padding(.horizontal, 9)
+                    .frame(height: 24)
+                    .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(last ? Theme.accent : Theme.control))
+                    .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous)
                         .strokeBorder(last ? Color.clear : Theme.panelStroke, lineWidth: 1))
             }
         }
     }
 }
 
-// MARK: Suggestions
+// MARK: The eight ideas
 
-private struct SuggestionsPanel: View {
+private struct OptionsGrid: View {
     @Bindable var session: ImproviseSession
-    let select: (ChordSuggestion) -> Void
+    let moves: Namespace.ID
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 12) {
             row("Basic", note: "Inside the key", items: session.basic)
-            row("Advanced", note: "Color, surprise", items: session.advanced)
-        }
-        .opacity(session.suggestions.isEmpty ? 0 : 1)
-        .overlay {
-            if session.suggestions.isEmpty {
-                Label("Ideas appear here after your first chord", systemImage: "sparkles")
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(Theme.textTertiary)
-            }
+            row("Advanced", note: "Color, borrowed chords and surprises", items: session.advanced)
         }
         .padding(18)
         .glassPanel(cornerRadius: 22)
+        .overlay {
+            if session.options.isEmpty {
+                VStack(spacing: 8) {
+                    Image(systemName: "sparkles")
+                        .font(.system(size: 26, weight: .light))
+                        .foregroundStyle(Theme.accent)
+                    Text("Eight ideas appear here after your first chord")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(Theme.textSecondary)
+                }
+            }
+        }
     }
 
     private func row(_ title: String, note: String, items: [ChordSuggestion]) -> some View {
-        HStack(spacing: 10) {
-            VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(title).font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.textPrimary)
-                Text(note).font(.system(size: 10.5)).foregroundStyle(Theme.textTertiary)
+                Text(note).font(.system(size: 11)).foregroundStyle(Theme.textTertiary)
             }
-            .frame(width: 104, alignment: .leading)
-            .lineLimit(1)
-            ForEach(0..<4, id: \.self) { i in
-                if items.indices.contains(i) {
-                    let s = items[i]
-                    Button { select(s) } label: { SuggestionTile(suggestion: s, followed: session.justFollowed == s.id) }
-                        .buttonStyle(SuggestionStyle(on: session.selected == s.id))
-                        .help(s.reason.isEmpty ? s.chord.displayName : s.chord.displayName + ": " + s.reason)
-                } else {
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(Theme.control.opacity(0.5))
-                        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.panelStroke, lineWidth: 1))
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 58)
+            HStack(spacing: 12) {
+                ForEach(0..<4, id: \.self) { i in
+                    if items.indices.contains(i) {
+                        OptionCard(option: items[i], session: session, moves: moves)
+                    } else {
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .fill(Theme.control.opacity(0.5))
+                            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Theme.panelStroke, lineWidth: 1))
+                            .frame(maxWidth: .infinity)
+                    }
                 }
             }
+            .frame(minHeight: 150, maxHeight: 190)
         }
+        .opacity(session.options.isEmpty ? 0 : 1)
     }
 }
 
-private struct SuggestionTile: View {
-    let suggestion: ChordSuggestion
-    let followed: Bool
+private struct OptionCard: View {
+    @Environment(Favorites.self) private var favorites
+    let option: ChordSuggestion
+    @Bindable var session: ImproviseSession
+    let moves: Namespace.ID
+
+    private var played: Bool { session.playedOption == option.id }
 
     var body: some View {
-        HStack(spacing: 10) {
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(suggestion.chord.prettySymbol)
-                        .font(.system(size: 17, weight: .bold))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
-                    Text(suggestion.numeral)
-                        .font(.system(size: 11, weight: .bold).monospaced())
-                        .opacity(0.7)
-                        .lineLimit(1)
-                }
-                Text(suggestion.reason)
-                    .font(.system(size: 10.5, weight: .medium))
-                    .opacity(0.7)
+        let chord = option.chord
+        let voicing = session.voicing(for: chord)
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(chord.prettySymbol)
+                    .font(.system(size: 20, weight: .bold))
+                    .foregroundStyle(played ? Theme.fifth : Theme.textPrimary)
                     .lineLimit(1)
-                    .truncationMode(.tail)
+                    .minimumScaleFactor(0.6)
+                    .matchedGeometryEffect(id: "symbol-" + chord.id, in: moves)
+                Text(option.numeral)
+                    .font(.system(size: 11, weight: .bold).monospaced())
+                    .foregroundStyle(Theme.textTertiary)
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+                if played {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundStyle(Theme.fifth)
+                        .transition(.scale.combined(with: .opacity))
+                } else {
+                    HeartButton(on: favorites.contains(chord, voicing), size: 13) { favorites.toggle(chord, voicing) }
+                        .help("Favorite this chord and shape")
+                }
             }
-            Spacer(minLength: 0)
-            if followed {
-                Image(systemName: "checkmark.circle.fill")
-                    .font(.system(size: 16, weight: .bold))
-                    .foregroundStyle(Theme.fifth)
-                    .transition(.scale.combined(with: .opacity))
+            Text(option.reason)
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(Theme.textSecondary)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .help(option.reason)
+            if let voicing {
+                MiniNeck(chord: chord, voicing: voicing)
+                    .frame(maxHeight: .infinity)
+            } else {
+                ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .padding(.horizontal, 12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .frame(height: 58)
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
-            .strokeBorder(Theme.fifth, lineWidth: followed ? 2 : 0))
-        .animation(.easeOut(duration: 0.2), value: followed)
+        .padding(12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(RoundedRectangle(cornerRadius: 14, style: .continuous)
+            .fill(played ? Theme.fifth.opacity(0.16) : Theme.control))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
+            .strokeBorder(played ? Theme.fifth : Theme.panelStroke, lineWidth: played ? 2 : 1))
+        .shadow(color: Theme.fifth.opacity(played ? 0.5 : 0), radius: 10)
+        .animation(.easeOut(duration: 0.2), value: played)
     }
 }
 
-/// The card's tile style, filling the row's width.
-private struct SuggestionStyle: ButtonStyle {
-    var on = false
+/// A short stretch of fretboard around a chord shape: where to put your fingers.
+struct MiniNeck: View {
+    @Environment(AppSettings.self) private var settings
+    let chord: Chord
+    let voicing: Voicing
+    /// Frets shown.
+    var span = 5
 
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .foregroundStyle(on ? Theme.onAccent : Theme.controlText)
-            .background(RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(on ? Theme.accent : (configuration.isPressed ? Theme.controlHover : Theme.control)))
-            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(on ? Color.clear : Theme.panelStroke, lineWidth: 1))
-            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .animation(.easeOut(duration: 0.15), value: on)
+    private var firstFret: Int {
+        let fretted = voicing.frets.compactMap { $0 }.filter { $0 > 0 }
+        guard let high = fretted.max() else { return 1 }
+        return high <= span ? 1 : max(1, fretted.min() ?? 1)
     }
-}
-
-/// "Shape 2 of 9" with arrows, to try other shapes of the chord shown.
-private struct ShapeStepper: View {
-    let count: Int
-    let index: Int
-    let choose: (Int) -> Void
 
     var body: some View {
-        HStack(spacing: 6) {
-            Button { choose(max(0, index - 1)) } label: { Image(systemName: "chevron.left").frame(width: 22, height: 22) }
-                .disabled(index == 0)
-            Text("Shape \(index + 1) of \(count)")
-                .font(.system(size: 11.5, weight: .semibold).monospacedDigit())
-                .foregroundStyle(Theme.textSecondary)
-                .frame(minWidth: 86)
-            Button { choose(min(count - 1, index + 1)) } label: { Image(systemName: "chevron.right").frame(width: 22, height: 22) }
-                .disabled(index >= count - 1)
+        let tuning = settings.tuning
+        let palette = settings.fretboardShade.palette
+        let left = settings.leftHanded
+        let first = firstFret
+        let span = span
+        let markers = ChordMarkers.markers(for: voicing, chord: chord, tuning: tuning, style: settings.labelStyle)
+        let barres = settings.labelStyle == .fingers ? voicing.barres.filter { $0.finger == 1 } : []
+        GeometryReader { geo in
+            let strings = tuning.stringCount
+            let gutter: CGFloat = 18, bottom: CGFloat = 14, top: CGFloat = 4
+            let board = CGRect(x: gutter, y: top, width: geo.size.width - gutter - 4, height: geo.size.height - top - bottom)
+            let spacing = board.height / CGFloat(strings)
+            let fretW = board.width / CGFloat(span)
+            let dot = min(spacing * 0.86, fretW * 0.62, 22)
+            let mirror: (CGFloat) -> CGFloat = { left ? geo.size.width - $0 : $0 }
+            let y: (Int) -> CGFloat = { s in board.minY + spacing * (CGFloat(strings - 1 - s) + 0.5) }
+            let x: (Int) -> CGFloat = { f in
+                f == 0 ? mirror(board.minX - 9) : mirror(board.minX + (CGFloat(f - first) + 0.5) * fretW)
+            }
+            ZStack(alignment: .topLeading) {
+                Canvas { ctx, size in
+                    let rect = CGRect(x: left ? size.width - board.maxX : board.minX, y: board.minY,
+                                      width: board.width, height: board.height)
+                    ctx.fill(Path(roundedRect: rect, cornerRadius: 4), with: .color(palette.fill))
+                    for i in 0...span {
+                        let wx = mirror(board.minX + CGFloat(i) * fretW)
+                        var p = Path()
+                        p.move(to: CGPoint(x: wx, y: board.minY))
+                        p.addLine(to: CGPoint(x: wx, y: board.maxY))
+                        let isNut = i == 0 && first == 1
+                        ctx.stroke(p, with: .color(isNut ? palette.nut : palette.fret), lineWidth: isNut ? 4 : 1.5)
+                    }
+                    for s in 0..<strings {
+                        var p = Path()
+                        p.move(to: CGPoint(x: rect.minX, y: y(s)))
+                        p.addLine(to: CGPoint(x: rect.maxX, y: y(s)))
+                        ctx.stroke(p, with: .color(palette.string.opacity(0.85)),
+                                   lineWidth: 0.8 + CGFloat(strings - 1 - s) * 0.12)
+                    }
+                }
+                ForEach(0..<strings, id: \.self) { s in
+                    if voicing.frets.indices.contains(s), voicing.frets[s] == nil {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 8, weight: .heavy))
+                            .foregroundStyle(Theme.muted)
+                            .position(x: mirror(board.minX - 9), y: y(s))
+                    }
+                }
+                if first > 1 {
+                    Text("\(first)fr")
+                        .font(.system(size: 9.5, weight: .semibold).monospacedDigit())
+                        .foregroundStyle(Theme.textSecondary)
+                        .position(x: mirror(board.minX + fretW * 0.5), y: board.maxY + 8)
+                }
+                ForEach(barres) { barre in
+                    Capsule()
+                        .fill(palette.barre.opacity(palette.barreOpacity))
+                        .frame(width: dot * 0.6, height: abs(y(barre.fromString) - y(barre.toString)) + dot * 0.6)
+                        .position(x: x(barre.fret), y: (y(barre.fromString) + y(barre.toString)) / 2)
+                }
+                ForEach(markers) { m in
+                    NoteDot(marker: m, diameter: m.isOpen ? dot * 0.8 : dot, palette: palette)
+                        .position(x: x(m.fret), y: y(m.string))
+                }
+            }
         }
-        .buttonStyle(.borderless)
-        .help("Other shapes for this chord. New chords are shown near where your hand is.")
+        .accessibilityLabel("\(chord.displayName), \(voicing.spacedShape)")
     }
 }
 
@@ -630,14 +661,14 @@ private struct ImproviseControls: View {
                     .foregroundStyle(Theme.textSecondary)
             }
             HStack(spacing: 8) {
-                StatTile(value: "\(session.stats.streak)", label: "Follow streak",
+                StatTile(value: "\(session.stats.streak)", label: "Streak",
                          note: "Best \(session.personalBest)", noteColor: Theme.fifth)
-                    .help("Suggestions played in a row. Your longest ever is in green.")
-                StatTile(value: "\(session.stats.played)", label: "Played",
-                         note: session.history.isEmpty ? "–" : "\(Set(session.history.map(\.id)).count) different")
-                StatTile(value: "\(session.stats.followed)", label: "Followed",
-                         note: session.stats.followRate.map { "\($0)% of moves" } ?? "–")
-                    .help("How many times you played one of the suggestions")
+                    .help("Ideas played in a row. Your longest ever is in green.")
+                StatTile(value: "\(session.stats.followed)", label: "Moves", note: "\(session.path.count) chords")
+                    .help("How many times you played one of the ideas")
+                StatTile(value: session.stats.averageTime.map { String(format: "%.1fs", $0) } ?? "–", label: "Avg time",
+                         note: "last 20")
+                    .help("Time from new ideas appearing to playing one")
             }
             Button(action: startFresh) {
                 Label("Start fresh", systemImage: "arrow.counterclockwise")
@@ -646,7 +677,7 @@ private struct ImproviseControls: View {
                     .frame(height: 30)
             }
             .buttonStyle(CardActionStyle())
-            .help("Clear the chords played and this session's counts")
+            .help("Clear your chord; the next chord you play starts a new run")
             Spacer(minLength: 0)
         }
         .padding(18)
