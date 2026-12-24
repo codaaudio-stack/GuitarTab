@@ -322,10 +322,19 @@ public final class ChordFollower: @unchecked Sendable {
         guard let notes = Self.lateNotes(track, named: state.notes, root: root, announced: state.time, lateTime: lateTime, outlast: outlast),
               let low = notes.first, PitchClass(low) == bass else { return }
         let pcs = Set(notes.map { PitchClass($0) })
-        guard pcs.isStrictSuperset(of: current.pitchClasses), fills(Chord(root: root, type: current.type).withBass(nil), current, pcs: pcs),
-              let type = ChordType.all.first(where: { t in Set(t.intervals.map { root + $0.semitones }).union([bass]) == pcs })
-        else { return }
-        let better = Chord(root: root, type: type, style: style).withBass(bass == root ? nil : bass, style: style)
+        // lateNotes has told played strings from overtones by how they fade, so a tone it kept
+        // fills the chord out even when the attack's onset check didn't count it.
+        guard pcs.isStrictSuperset(of: current.pitchClasses) else { return }
+        // A power chord over its 5th (G♯ over D♯) with the 5th's own 5th ringing on as a string
+        // (A♯) is a sus4 on the bass: D♯sus4, not G♯sus2/D♯. C5/G's D fades with the G: no sus.
+        let better: Chord
+        if current.type.id == "5", bass != root,
+           let sus = ChordType.all.first(where: { t in t.id == "sus4" && Set(t.intervals.map { bass + $0.semitones }) == pcs }) {
+            better = Chord(root: bass, type: sus, style: style)
+        } else {
+            guard let type = ChordType.all.first(where: { t in Set(t.intervals.map { root + $0.semitones }).union([bass]) == pcs }) else { return }
+            better = Chord(root: root, type: type, style: style).withBass(bass == root ? nil : bass, style: style)
+        }
         guard better.id != current.id else { return }
         state.chord = better
         state.notes = notes
