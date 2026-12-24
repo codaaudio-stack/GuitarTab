@@ -356,7 +356,7 @@ private struct DiagnosticBar: View {
                 .foregroundStyle(Theme.accent)
             if audio.recordingProgress != nil {
                 Circle().fill(.red).frame(width: 9, height: 9)
-                Text("Recording \(Int(audio.recordingElapsed) / 60):\(String(format: "%02d", Int(audio.recordingElapsed) % 60)). Play, then press Stop. (Stops by itself after 5 minutes.)")
+                Text("Recording \(Int(audio.recordingElapsed) / 60):\(String(format: "%02d", Int(audio.recordingElapsed) % 60)). Play, then press Stop. (Stops by itself after 10 minutes.)")
                     .font(.system(size: 12))
                     .foregroundStyle(Theme.textPrimary)
                     .monospacedDigit()
