@@ -225,8 +225,10 @@ public enum ChordRecognizer {
                 guard required.isSubset(of: present.keys) else { continue }
                 let suspicious = evidence(frame, tones: tones, lowestNote: lowestNote, lenient: true)
                 var score = 0.0
-                for (pc, w) in present where tones.contains(pc) { score += Double(w) }
-                for (pc, w) in suspicious where !tones.contains(pc) { score -= 1.6 * Double(w) + 0.25 }
+                // Summed in pitch order: a dictionary's order changes from launch to launch,
+                // and so would the last bits of the sum, flipping near ties.
+                for (pc, w) in present.sorted(by: { $0.key < $1.key }) where tones.contains(pc) { score += Double(w) }
+                for (pc, w) in suspicious.sorted(by: { $0.key < $1.key }) where !tones.contains(pc) { score -= 1.6 * Double(w) + 0.25 }
                 // Prefer the simplest name that covers what was heard.
                 score -= 0.06 * Double(tones.count)
                 score -= [0, 0.08, 0.18, 0.3][type.tier.rawValue - 1]
@@ -239,7 +241,8 @@ public enum ChordRecognizer {
                 guesses.append(ChordGuess(chord: chord, score: score))
             }
         }
-        guesses.sort { $0.score > $1.score }
+        // Ties keep the order built above (root, then type), so they rank the same every run.
+        guesses = guesses.enumerated().sorted { $0.element.score != $1.element.score ? $0.element.score > $1.element.score : $0.offset < $1.offset }.map(\.element)
         return Array(guesses.prefix(limit))
     }
 }
