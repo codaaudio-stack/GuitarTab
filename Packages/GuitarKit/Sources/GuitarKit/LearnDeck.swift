@@ -220,6 +220,7 @@ public final class ChordTargetTracker: @unchecked Sendable {
         // Three of its tones struck together (a power chord: root and 5th), in the latest strum.
         struck.formUnion(ChordRecognizer.struck(recentFrames, onsets: onsets, since: strumAt - ChordRecognizer.strumLead, tones: chord.pitchClasses))
         struck.formUnion(ChordRecognizer.heardAsTwelfth(recentFrames, onsets: onsets, since: strumAt - ChordRecognizer.strumLead, chord: chord, shape: matcher.shape))
+        struck.formUnion(ChordRecognizer.ringingThird(recentFrames, chord: chord, struck: struck))
         if hit, ChordRecognizer.confirmed(chord, struck: struck, otherTonesHeard: matcher.lastCheck?.missing.isEmpty ?? false)?.id != chord.id { hit = false }
         self.matcher = matcher
         // Remember chord tones heard over the last quarter second, so the display doesn't flicker.

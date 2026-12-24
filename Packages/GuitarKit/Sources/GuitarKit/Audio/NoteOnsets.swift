@@ -45,6 +45,22 @@ extension ChordRecognizer {
         return candidates.map(\.0)
     }
 
+    /// A major or minor triad's 3rd that rings as a string of its own while its root and 5th
+    /// were struck. Re-picked while still ringing, the 3rd's string doesn't rise enough to
+    /// count as struck, and the chord fell back to its power chord (in recorded strums the 3rd
+    /// was a counted string in 46 of 51 such chords, and in 3 of 36 with no 3rd played).
+    /// Only for a plain major or minor, so no other name loosens.
+    public static func ringingThird<S: Collection>(_ frames: [PolyphonicFrame], chord: Chord, struck notes: S) -> [Int] where S.Element == Int {
+        guard chord.type.id == "maj" || chord.type.id == "m" else { return [] }
+        let root = chord.root.pitchClass, fifth = root + 7
+        let third = root + (chord.type.id == "m" ? 3 : 4)
+        let pcs = Set(notes.map { PitchClass($0) })
+        guard pcs.contains(root), pcs.contains(fifth), !pcs.contains(third) else { return [] }
+        let latest = frames.suffix(3)
+        func ringing(_ n: Int) -> Bool { latest.filter { f in f.notes.contains { $0.midi == n && $0.strength >= 0.1 } }.count >= min(2, latest.count) }
+        return countedStrings(frames, tones: [third]).filter(ringing)
+    }
+
     /// How long before the level jump a strum's first string may have started (the low strings
     /// of a gentle strum ring before the level has doubled).
     public static let strumLead = 0.3

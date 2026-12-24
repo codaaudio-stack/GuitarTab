@@ -323,6 +323,7 @@ public final class ChordFollower: @unchecked Sendable {
     private func confirmStrum(_ time: Double) {
         guard !state.strum, let chord = state.chord, time - state.time <= strumTime else { return }
         struck.formUnion(ChordRecognizer.struck(recentFrames, onsets: onsets, since: armedAt - ChordRecognizer.strumLead, tones: chord.pitchClasses))
+        struck.formUnion(ChordRecognizer.ringingThird(recentFrames, chord: chord, struck: struck))
         let heard = Set(state.notes.map { PitchClass($0) })
         guard let heardAs = ChordRecognizer.confirmed(chord, struck: struck, style: style, otherTonesHeard: chord.pitchClasses.isSubset(of: heard)) else { return }
         // Only its root and 5th were struck (the 3rd named was an overtone or a string left
