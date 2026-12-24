@@ -219,6 +219,7 @@ public final class ChordTargetTracker: @unchecked Sendable {
         if hit, ChordRecognizer.chordStrings(recentFrames, tones: chord.pitchClasses) < 2 { hit = false }
         // Three of its tones struck together (a power chord: root and 5th), in the latest strum.
         struck.formUnion(ChordRecognizer.struck(recentFrames, onsets: onsets, since: strumAt - ChordRecognizer.strumLead, tones: chord.pitchClasses))
+        struck.formUnion(ChordRecognizer.heardAsTwelfth(recentFrames, onsets: onsets, since: strumAt - ChordRecognizer.strumLead, chord: chord, shape: matcher.shape))
         if hit, ChordRecognizer.confirmed(chord, struck: struck, otherTonesHeard: matcher.lastCheck?.missing.isEmpty ?? false)?.id != chord.id { hit = false }
         self.matcher = matcher
         // Remember chord tones heard over the last quarter second, so the display doesn't flicker.
@@ -248,6 +249,28 @@ public final class ChordTargetTracker: @unchecked Sendable {
             state.bassMatches = true
             state.heard = chord.pitchClasses
             state.secondsToMatch = time - start
+        }
+    }
+}
+
+extension ChordRecognizer {
+    /// Strings of the shape heard only as their 3rd partial, a 12th up. A quieter string a
+    /// whole tone above a louder one (open D3 over C3 in Gsus4 3-3-0-0-1-3) can't be told
+    /// apart from it at its fundamental, and its even partials belong to a lower string (D3's
+    /// 2nd is G2's 3rd), so all that shows of it is A4. The shape's string counts as struck
+    /// when its 12th was struck in this strum, isn't heard as a note itself, and the 12th is
+    /// no tone of the chord nor in the shape: a real C5/G (no D, no A4) stays C5/G.
+    public static func heardAsTwelfth(_ frames: [PolyphonicFrame], onsets: NoteOnsets, since: Double, chord: Chord, shape: [Int]) -> [Int] {
+        guard !shape.isEmpty, !frames.isEmpty else { return [] }
+        let tones = chord.pitchClasses
+        let heard = Set(frames.flatMap(\.notes).filter { $0.strength >= 0.1 }.map(\.midi))
+        return shape.filter { s in
+            let twelfth = s + 19
+            guard tones.contains(PitchClass(s)), !heard.contains(s), !shape.contains(twelfth), !tones.contains(PitchClass(twelfth)) else { return false }
+            // The 12th must be explained by no other string of the shape (an octave, 12th or
+            // two octaves under it).
+            guard !shape.contains(where: { m in m != s && m < twelfth && [12, 19, 24, 28, 31].contains(twelfth - m) }) else { return false }
+            return !struck(frames, onsets: onsets, since: since, tones: [PitchClass(twelfth)]).filter { $0 == twelfth }.isEmpty
         }
     }
 }

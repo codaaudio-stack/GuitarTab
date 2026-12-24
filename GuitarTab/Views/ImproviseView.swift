@@ -338,6 +338,10 @@ final class ImproviseSession {
         let options = bassClear ? self.options : self.options.filter { $0.chord.bass == nil }
         let nameBehind = notesFirst && !Set(notes.map { PitchClass($0) }).isSubset(of: heard.pitchClasses)
         if !nameBehind, let exact = options.first(where: { $0.chord.sameSound(as: heard) }) { return exact }
+        // An open string heard only as its 3rd partial: open D3 a whole tone over C3 can't be
+        // told from it, and shows only as A4 (Gsus4 3-3-0-0-1-3 heard as C5/G or Gsus2sus4).
+        // With the D in place of that A, the notes are exactly the idea's.
+        if let open = Self.openStringAsTwelfth(options, notes: notes, openNotes: openNotes) { return open }
         // A power chord is only ever a power-chord idea: root and 5th aren't C or Cm, and the
         // 5th's overtone (C G plus a faint D) isn't Gsus4 or Csus2.
         if heard.type.id == "5" { return nil }
@@ -361,6 +365,26 @@ final class ImproviseSession {
             (o.chord.bassPitch == bass ? 2 : 0) + (pcs.isSubset(of: o.chord.pitchClasses) ? 1 : 0)
         }
         return byNotes.max(by: { fit($0) < fit($1) })
+    }
+
+    /// The idea an open string completes when it was heard only as its 12th (see `option`):
+    /// the open string is the idea's tone but not heard, its 12th is heard and is no tone of
+    /// the idea nor another note's harmonic, and swapping one for the other gives exactly the
+    /// idea's notes, bass included.
+    static func openStringAsTwelfth(_ options: [ChordSuggestion], notes: [Int], openNotes: [Int]) -> ChordSuggestion? {
+        let heard = Set(notes)
+        for open in openNotes where !heard.contains(open) && heard.contains(open + 19) {
+            let twelfth = open + 19
+            guard !heard.contains(where: { m in m < twelfth && [12, 19, 24, 28, 31].contains(twelfth - m) }) else { continue }
+            let fixed = heard.subtracting([twelfth]).union([open])
+            let pcs = Set(fixed.map { PitchClass($0) })
+            guard let low = fixed.min() else { continue }
+            if let o = options.first(where: { o in
+                o.chord.pitchClasses == pcs && !o.chord.pitchClasses.contains(PitchClass(twelfth))
+                    && o.chord.bassPitch == PitchClass(low)
+            }) { return o }
+        }
+        return nil
     }
 
     /// Another idea that holds every note heard and one or two more, with the heard bass as
