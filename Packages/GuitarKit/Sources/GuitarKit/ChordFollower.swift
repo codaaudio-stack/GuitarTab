@@ -315,11 +315,16 @@ public final class ChordFollower: @unchecked Sendable {
             n.strength >= Self.lateStringFloor && n.midi > low && n.midi <= Self.highest
                 && chord.pitchClasses.contains(n.pitchClass) && !state.notes.contains(n.midi)
                 && (onsets.started[n.midi].map { $0 > state.time + settle } ?? false) && ringing(n.midi)
+                // An octave, twelfth or two octaves over a note still ringing is most likely its
+                // harmonic (Dm's D5 over the D4): it joins only if it rings at least as loud.
+                && !frame.notes.contains { m in state.notes.contains(m.midi) && Self.octaveLike.contains(n.midi - m.midi) && m.strength > n.strength }
         }.map(\.midi)
         guard !added.isEmpty else { return }
         lateStrings.formUnion(added)
         state.notes = Array(Set(state.notes).union(added)).sorted()
     }
+    /// An octave, a twelfth, two octaves and the 5th and 6th harmonics, in semitones.
+    static let octaveLike: Set<Int> = [12, 19, 24, 28, 31]
     /// How strong a late string must ring (in its reading) to join.
     static let lateStringFloor: Float = 0.3
 
