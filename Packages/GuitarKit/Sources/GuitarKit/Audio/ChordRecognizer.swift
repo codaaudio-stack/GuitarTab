@@ -83,7 +83,7 @@ public enum ChordRecognizer {
         return counted
     }
     /// Below this strength, a string a 4th, 5th or octave from a louder one may be its echo.
-    public static let sympathetic: Float = 0.3
+    public static var sympathetic: Float = 0.3
 
     /// Distinct pitch classes among `strings`: under two is one note (or its octaves), not a chord.
     public static func stringCount(_ frame: PolyphonicFrame) -> Int {

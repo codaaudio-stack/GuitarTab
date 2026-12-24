@@ -84,7 +84,9 @@ public final class ChordFollower: @unchecked Sendable {
     /// A faint note a fifth above a clearly heard lower note is most likely that note's third
     /// harmonic (an open D string sounds an A), not a played string. Without a shape to check
     /// against, those are dropped; a played 9th or 7th rings far stronger.
-    static let faintFifth: Float = 0.25
+    public static var faintFifth: Float = 0.25
+    /// How much louder than the faint fifth its source note must be.
+    public static var faintFifthSource: Float = 2
 
     /// Pitch classes heard only as faint notes a fifth above a clearly louder lower note.
     static func faintFifths(_ frame: PolyphonicFrame, sources: [PolyphonicFrame]) -> Set<PitchClass> {
@@ -94,7 +96,7 @@ public final class ChordFollower: @unchecked Sendable {
         var faint = Set<PitchClass>(), solid = Set<PitchClass>()
         for n in frame.notes {
             let overtone = n.strength < faintFifth && all.contains { m in
-                m.midi < n.midi && m.strength >= 2 * n.strength && ((n.midi - m.midi) % 12 + 12) % 12 == 7
+                m.midi < n.midi && m.strength >= faintFifthSource * n.strength && ((n.midi - m.midi) % 12 + 12) % 12 == 7
             }
             if overtone { faint.insert(n.pitchClass) } else { solid.insert(n.pitchClass) }
         }
@@ -152,7 +154,7 @@ public final class ChordFollower: @unchecked Sendable {
 
     /// A tone the simpler name leaves out must be this faint (pooled) to be dropped: a
     /// played 7th, like Gmaj9's F♯, rings well above an overtone.
-    static let droppableTone: Float = 0.2
+    public static var droppableTone: Float = 0.2
 
     static func simplest(_ guesses: [ChordGuess], pooled: PolyphonicFrame? = nil) -> Chord? {
         guard let top = guesses.first else { return nil }

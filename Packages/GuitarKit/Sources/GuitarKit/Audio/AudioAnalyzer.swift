@@ -37,7 +37,8 @@ public final class AudioAnalyzer {
     /// - Parameter lowestNote: MIDI note of the lowest open string (40 for standard E, 35 for a
     ///   7-string B, 33 for drop A). The single-note window is sized to just over two periods
     ///   of a note two semitones below it, so standard tuning reacts faster than a 7-string.
-    public init(sampleRate: Double, lowestNote: Int = 33) {
+    /// - Parameter chordHop: samples between chord readings; by default about 21 ms.
+    public init(sampleRate: Double, lowestNote: Int = 33, chordHop: Int? = nil) {
         self.sampleRate = sampleRate
         let lowest = 440 * pow(2, Double(lowestNote - 2 - 69) / 12)
         let window = Int((2.1 * sampleRate / lowest).rounded(.up))
@@ -45,7 +46,7 @@ public final class AudioAnalyzer {
         chords = PolyphonicDetector(sampleRate: sampleRate)
         chords.noteRange = (lowestNote - 2)...90
         pitchHop = max(64, Int(sampleRate * 256 / 48000))
-        chordHop = max(256, Int(sampleRate * 1024 / 48000))
+        self.chordHop = chordHop ?? max(256, Int(sampleRate * 1024 / 48000))
         history = [Float](repeating: 0, count: max(pitch.windowSize, chords.windowSize))
     }
 
