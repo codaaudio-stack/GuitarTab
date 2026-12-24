@@ -188,7 +188,7 @@ public final class PolyphonicDetector {
             found.append((midi, refined, strength))
             // Only notes that can be strings fill the slots: one sitting on a lower note's
             // harmonic is mostly dropped below, and taking its slot cost a quieter real string
-            // (Gsus4's open D3 lost to D4, B5 and E6 at 20.3 s of Coda's take).
+            // (Gsus4's open D3 lost to D4, B5 and E6 at 20.3 s of a recorded take).
             if found.filter({ !onHarmonic($0, of: found) }).count >= maxNotes { break }
         }
         // A string's 3rd, 5th, 6th and 7th harmonics sound like a 12th, a 17th, a 19th and a
