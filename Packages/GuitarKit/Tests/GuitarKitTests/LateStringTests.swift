@@ -44,4 +44,23 @@ final class LateStringTests: XCTestCase {
         XCTAssertEqual(follower.read().chord?.type.id, "m")
         XCTAssertFalse(follower.read().notes.contains(74), "notes \(follower.read().notes)")
     }
+
+    /// The strum's own loud twelfth over the bass counts as struck; one left ringing from before
+    /// the strum (on the new bass's harmonic) doesn't, nor a single note's loud twelfth.
+    func testLoudTwelfthCountsOnlyWhenStruckNow() {
+        let tones = Set([1, 5, 8].map { PitchClass($0) })
+        func run(_ before: [(Int, Float)], _ chord: [(Int, Float)], since: Double) -> [Int] {
+            var onsets = NoteOnsets(); var frames: [PolyphonicFrame] = []
+            for i in 0..<40 {
+                let f = i < 25 ? frame(before, level: before.isEmpty ? 0.001 : 0.05) : frame(chord, level: 0.1)
+                onsets.process(f, time: Double(i) * 0.02); frames.append(f)
+            }
+            return ChordRecognizer.struck(Array(frames.suffix(12)), onsets: onsets, since: since, tones: tones)
+        }
+        let db: [(Int, Float)] = [(49, 1), (56, 0.8), (61, 0.7), (65, 0.6), (68, 0.95)]
+        XCTAssertTrue(run([], db, since: 0.4).contains(68))
+        XCTAssertFalse(run([(68, 1)], db.map { $0.0 == 68 ? (68, 0.7) : $0 }, since: 0.4).contains(68))
+        XCTAssertFalse(run([], [(49, 1), (68, 0.95)], since: 0.4).contains(68))
+        XCTAssertFalse(ChordRecognizer.loudOvertoneStrings([frame([(49, 1), (56, 0.8), (61, 0.7), (68, 0.6)])], tones: tones).contains(68))
+    }
 }
