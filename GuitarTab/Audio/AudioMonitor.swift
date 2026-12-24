@@ -565,13 +565,8 @@ final class AudioMonitor {
 
     private func stop() {
         stopOutput()
-        if recordStarted != nil {
-            engine.recording.store(0)
-            recordStarted = nil
-            recordSamples = []
-            recordingProgress = nil
-            _ = worker?.stopLog()
-        }
+        // Leaving the page or changing the input mid-recording saves what was played so far.
+        stopRecording()
         timer?.cancel()
         timer = nil
         worker?.stop()
