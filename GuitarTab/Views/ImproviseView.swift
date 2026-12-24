@@ -302,6 +302,12 @@ final class ImproviseSession {
         path = [chord]
         offList = nil
         handFret = 0
+        // Shapes already found for this chord (it was an idea, or played before): show the one
+        // that matches what was played now, not the one picked last time.
+        if let list = voicings[chord.id] {
+            voicingIndex[chord.id] = pick(list, for: chord)
+            if let v = voicing(for: chord) { handFret = v.baseFret }
+        }
         refresh()
     }
 
