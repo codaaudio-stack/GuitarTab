@@ -157,7 +157,7 @@ public final class PolyphonicDetector {
         var strongest: Float = 0
         var tuningOffset = 0.0, offsetWeight = 0.0
         var rejectedInARow = 0
-        for _ in 0..<(maxNotes + 10) {
+        for _ in 0..<(maxNotes + 6) {
             guard let (index, value) = bestCandidate() else { break }
             let strength = value / weightSum(candidates[index])
             if strength < minimumRelativeSalience * strongest { break }
@@ -186,10 +186,7 @@ public final class PolyphonicDetector {
                 continue
             }
             found.append((midi, refined, strength))
-            // Only notes that can be strings fill the slots: one sitting on a lower note's
-            // harmonic is mostly dropped below, and taking its slot cost a quieter real string
-            // (Gsus4's open D3 lost to D4, B5 and E6 at 20.3 s of a recorded take).
-            if found.filter({ !onHarmonic($0, of: found) }).count >= maxNotes { break }
+            if found.count >= maxNotes { break }
         }
         // A string's 3rd, 5th, 6th and 7th harmonics sound like a 12th, a 17th, a 19th and a
         // flat 21st above it. What's left of them after cancellation can pass for a quiet
@@ -199,7 +196,19 @@ public final class PolyphonicDetector {
         // run well sharp: the 17th of a low E lands on F6. Those get the same rule, matched
         // against the whole range a real string's stiffness can put them in.
         found = found.filter { note in
-            let isHarmonic = onHarmonic(note, of: found)
+            let isHarmonic = found.contains { lower in
+                guard lower.frequency < note.frequency else { return false }
+                if [3, 5, 6, 7].contains(where: { k in
+                    abs(12 * log2(note.frequency / partialFrequency(lower.frequency, k))) < 0.4
+                }) { return true }
+                let ratio = note.frequency / lower.frequency
+                guard ratio > 8.5 && ratio < 26 else { return false }
+                for k in 9...20 where k != 16 {
+                    let lo = Double(k), hi = Double(k) * (1 + 0.0006 * Double(k * k)).squareRoot()
+                    if ratio > lo * 0.977 && ratio < hi * 1.023 { return true }
+                }
+                return false
+            }
             return !isHarmonic || note.strength >= harmonicNoteStrength * strongest
         }
         let grid = offsetWeight > 0 ? tuningOffset / offsetWeight : 0
@@ -212,23 +221,6 @@ public final class PolyphonicDetector {
             }
         notes.sort { $0.midi < $1.midi }
         return PolyphonicFrame(notes: notes, level: level, onset: onset)
-    }
-
-    /// Whether a note sits on a lower found note's harmonic (see `analyze`).
-    private func onHarmonic(_ note: (midi: Int, frequency: Double, strength: Float), of found: [(midi: Int, frequency: Double, strength: Float)]) -> Bool {
-        found.contains { lower in
-            guard lower.frequency < note.frequency else { return false }
-            if [3, 5, 6, 7].contains(where: { k in
-                abs(12 * log2(note.frequency / partialFrequency(lower.frequency, k))) < 0.4
-            }) { return true }
-            let ratio = note.frequency / lower.frequency
-            guard ratio > 8.5 && ratio < 26 else { return false }
-            for k in 9...20 where k != 16 {
-                let lo = Double(k), hi = Double(k) * (1 + 0.0006 * Double(k * k)).squareRoot()
-                if ratio > lo * 0.977 && ratio < hi * 1.023 { return true }
-            }
-            return false
-        }
     }
 
     /// Divides out the smoothed spectral envelope (one-third-octave mean) so loud low strings
