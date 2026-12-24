@@ -158,14 +158,6 @@ struct LegendPanel: View {
         return rows
     }
 
-    private var toneCaption: String {
-        switch style {
-        case .fingers: return "The notes in this chord"
-        case .intervals: return "Numbers are steps from the root"
-        case .notes: return "Letters are the note names"
-        }
-    }
-
     /// Whether this voicing skips any of the chord's notes.
     private var leavesNotesOut: Bool {
         !sounding.isEmpty && toneRows.contains { !sounding.contains($0.1.pitchClass) }

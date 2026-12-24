@@ -277,37 +277,6 @@ struct LevelMeter: View {
     }
 }
 
-/// Which input is in use, with its level; opens Settings.
-struct InputBadge: View {
-    @Environment(AudioMonitor.self) private var audio
-
-    var body: some View {
-        SettingsLink {
-            HStack(spacing: 10) {
-                Image(systemName: audio.activeDevice?.isBuiltIn == false ? "cable.connector" : "mic")
-                    .foregroundStyle(Theme.accent)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(audio.activeDevice?.name ?? "No input")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(Theme.textPrimary)
-                    if let device = audio.activeDevice, device.channelCount > 1 {
-                        Text(device.channelNames[audio.channel])
-                            .font(.system(size: 10.5))
-                            .foregroundStyle(Theme.textSecondary)
-                    }
-                }
-                LevelMeter(db: audio.level).frame(width: 90, height: 7)
-                Image(systemName: "gearshape").foregroundStyle(Theme.textSecondary)
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
-            .glassPanel(cornerRadius: 14)
-        }
-        .buttonStyle(.plain)
-        .help("Choose the input in Settings → Audio")
-    }
-}
-
 struct MicrophoneDeniedPanel: View {
     @Environment(AudioMonitor.self) private var audio
 

@@ -118,8 +118,6 @@ enum Theme {
     // Accent (also the root color)
     static let accent = Color.adaptive(light: 0x2F6BFF, dark: 0x0A84FF)
     static let onAccent = Color.white
-    /// Text drawn on a colored note dot.
-    static let dotText = Color.adaptive(light: 0xFFFFFF, dark: 0x0B0B0C)
 
     // Chord-step colors
     static let third = Color.adaptive(light: 0xE0457B, dark: 0xFF375F)
@@ -143,7 +141,6 @@ enum Theme {
     }
 
     // Fretboard
-    static let boardFill = Color.adaptive(light: 0xFFFFFF, dark: 0x141416)
     static let fretWire = Color.adaptive(light: 0xC9CDD6, dark: 0x48484A)
     static let string = Color.adaptive(light: 0x8C929E, dark: 0x8E8E93)
     static let inlay = Color.adaptive(light: 0xE6E9EF, dark: 0x26262A)

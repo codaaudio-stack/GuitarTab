@@ -63,7 +63,6 @@ struct ImproviseView: View {
             guard sequence != session.seenSequence else { return }
             session.seenSequence = sequence
             session.beginStrum(audio.followState.notes)
-            log("named", audio.followState)
             // Named, but not yet heard strummed (one note and its overtones, or a melody
             // ringing on): wait. Once it is, the revision below takes it.
             guard audio.followState.strum else { return }
@@ -75,7 +74,6 @@ struct ImproviseView: View {
             // Gmaj9). Before it was an idea or the first chord: try it again. If it was the
             // first chord, show the fuller one.
             let state = audio.followState
-            log("revised", state)
             guard state.sequence == session.seenSequence, let chord = state.chord, !session.moving, state.strum else { return }
             if session.strumSequence != state.sequence {
                 // Just heard strummed: take it as it was named.
@@ -111,13 +109,6 @@ struct ImproviseView: View {
             }
         }
         .onChange(of: session.showInversions) { _, _ in loadShapes() }
-        // Testing: what Improvise showed, for the recorded test's log.
-        .onChange(of: session.options.map(\.chord.symbol)) { _, ideas in
-            audio.logEvent("improvise", "ideas for \(session.current?.symbol ?? "-"): " + ideas.joined(separator: " "))
-        }
-        .onChange(of: session.current.flatMap { session.voicing(for: $0)?.id }) { _, shape in
-            audio.logEvent("improvise", "your chord \(session.current?.symbol ?? "-") shown as \(shape ?? "-")")
-        }
         .onChange(of: settings.tuningID) { _, _ in
             session.openNotes = settings.tuning.openNotes
             session.voicings = [:]
@@ -139,7 +130,6 @@ struct ImproviseView: View {
         guard !session.moving else { return }
         session.openNotes = settings.tuning.openNotes
         if session.current == nil {
-            audio.logEvent("improvise", "first chord \(chord.symbol) notes \(notes)")
             session.acceptedSequence = session.seenSequence
             withAnimation(.spring(response: 0.45, dampingFraction: 0.85)) { session.start(with: chord, notes: notes) }
             loadShapes()
@@ -148,7 +138,6 @@ struct ImproviseView: View {
         // After the first chord, only the fifteen ideas count.
         guard let option = session.option(matching: chord, notes: notes, whole: whole, bassClear: bassClear, notesFirst: settled) else {
             if !session.holding { withAnimation(.easeOut(duration: 0.2)) { session.offList = chord } }
-            audio.logEvent("improvise", "not an idea: \(chord.symbol) notes \(notes) whole \(whole) bassClear \(bassClear)")
             return
         }
         // A fuller idea on screen holds every note heard and one or two more: the strum may
@@ -156,13 +145,11 @@ struct ImproviseView: View {
         // Wait until the notes hold still, then decide.
         if !settled, !whole, session.fuller(than: option, heard: chord, notes: notes, bassClear: bassClear) != nil {
             if !session.holding { session.holding = true; waitForQuiet() }
-            audio.logEvent("improvise", "holding: \(option.chord.symbol) matched, a fuller idea may come; notes \(notes)")
             return
         }
         session.holding = false
         session.quietCheck?.cancel()
         session.acceptedSequence = session.seenSequence
-        audio.logEvent("improvise", "accepted \(option.chord.symbol) for heard \(chord.symbol) notes \(notes) settled \(settled) whole \(whole)")
         session.played(option, notes: notes)
         // Let the green show, then move it up and deal new ideas.
         Task {
@@ -184,10 +171,6 @@ struct ImproviseView: View {
             session.holding = false
             heard(chord, notes: session.heardNotes(now: audio.followState.notes), bassClear: audio.followState.bassClear, settled: true)
         }
-    }
-
-    private func log(_ what: String, _ state: ChordFollower.State) {
-        audio.logEvent("follower", "\(what) seq \(state.sequence) rev \(state.revision) \(state.chord?.symbol ?? "-") notes \(state.notes) strum \(state.strum) settled \(state.settled) bassClear \(state.bassClear)")
     }
 
     private func goBack() {
@@ -892,42 +875,6 @@ struct MiniNeck: View {
 
 // MARK: Controls
 
-/// Testing: records the input with what Improvise heard and did (its history), to Downloads.
-private struct RecordTestButton: View {
-    @Environment(AudioMonitor.self) private var audio
-
-    var body: some View {
-        Button {
-            if audio.isRecording { audio.stopRecording() } else { audio.recordDiagnostic() }
-        } label: {
-            Label(audio.isRecording ? String(format: "%d:%02d", Int(audio.recordingElapsed) / 60, Int(audio.recordingElapsed) % 60) : "Record",
-                  systemImage: audio.isRecording ? "stop.circle.fill" : "record.circle")
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(audio.isRecording ? Color.red : Theme.textSecondary)
-                .frame(height: 30)
-                .padding(.horizontal, 8)
-        }
-        .buttonStyle(CardActionStyle())
-        .disabled(audio.status != .running || (audio.recordingProgress != nil && !audio.isRecording))
-        .fixedSize()
-        .help(audio.isRecording ? "Stop and save the test recording to Downloads"
-              : "Testing: record your playing and what Improvise heard, to Downloads (up to 10 minutes)")
-        .overlay(alignment: .bottom) {
-            // Saved, or not: shown under the button.
-            Group {
-                switch audio.lastRecording {
-                case .success?: Text("Saved to Downloads").foregroundStyle(Theme.fifth)
-                case .failure?: Text("Couldn't save").foregroundStyle(.red)
-                case nil: EmptyView()
-                }
-            }
-            .font(.system(size: 10, weight: .semibold))
-            .fixedSize()
-            .offset(y: 15)
-        }
-    }
-}
-
 private struct ImproviseControls: View {
     @Bindable var session: ImproviseSession
     let startFresh: () -> Void
@@ -960,7 +907,6 @@ private struct ImproviseControls: View {
                 }
                 .buttonStyle(CardActionStyle())
                 .help("Clear your chord; the next chord you play starts a new run")
-                RecordTestButton()
                 Toggle(isOn: $session.showInversions) {
                     Text("Inversions").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.textSecondary)
                 }

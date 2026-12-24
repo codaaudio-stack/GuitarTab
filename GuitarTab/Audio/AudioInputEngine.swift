@@ -17,7 +17,6 @@ final class AudioInputEngine: @unchecked Sendable {
         /// Input latency the device reports (converter plus safety offset), in frames.
         var deviceLatencyFrames: Int
 
-        var bufferMilliseconds: Double { Double(bufferFrames) / sampleRate * 1000 }
         var inputMilliseconds: Double { Double(bufferFrames + deviceLatencyFrames) / sampleRate * 1000 }
     }
 
