@@ -61,6 +61,8 @@ public final class ChordFollower: @unchecked Sendable {
     private var track: [(Double, PolyphonicFrame)] = []
     private var lateDone = true
     private var earlyBassDone = true
+    /// The bass the early check moved down to, kept through refine and the late step.
+    private var heldBass: PitchClass?
     /// Nothing above the high E's 12th fret is added late: up there it's a harmonic.
     static let highest = 76
     /// A note left out at the attack, or heard only once the strum rings, must be this clear
@@ -214,6 +216,7 @@ public final class ChordFollower: @unchecked Sendable {
                     if !earlyBassDone, time - state.time >= earlyBassTime {
                         earlyBassDone = true
                         if let current = state.chord, let lower = lowerBass(current, from: earlyBassTime - 0.15) {
+                            heldBass = lower
                             state.chord = current.withBass(lower == current.root.pitchClass ? nil : lower, style: style)
                             state.revision += 1
                         }
@@ -239,7 +242,12 @@ public final class ChordFollower: @unchecked Sendable {
                            better.root.pitchClass == current.root.pitchClass
                                ? better.pitchClasses.isStrictSuperset(of: current.pitchClasses) && fills(better, current)
                                : lateRoot(better, over: current, notes: notes) {
-                            state.chord = better
+                            // A bass already moved down to a passed-over low string stays.
+                            if let held = heldBass, better.pitchClasses.contains(held) {
+                                state.chord = better.withBass(held == better.root.pitchClass ? nil : held, style: style)
+                            } else {
+                                state.chord = better
+                            }
                             state.revision += 1
                         }
                     }
@@ -276,7 +284,7 @@ public final class ChordFollower: @unchecked Sendable {
         struck = []
         state.strum = false
         confirmStrum(time)
-        track = timed; timed = []; lateDone = false; earlyBassDone = false
+        track = timed; timed = []; lateDone = false; earlyBassDone = false; heldBass = nil
         armed = false
         quietest = frame.level
         recent = []
@@ -330,7 +338,7 @@ public final class ChordFollower: @unchecked Sendable {
         defer { track = [] }
         guard var current = state.chord else { return }
         state.settled = true
-        if let lower = lowerBass(current, from: lateTime - 0.15) {
+        if heldBass == nil, let lower = lowerBass(current, from: lateTime - 0.15) {
             current = current.withBass(lower == current.root.pitchClass ? nil : lower, style: style)
             state.chord = current
             state.revision += 1
