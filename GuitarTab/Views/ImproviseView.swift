@@ -279,6 +279,9 @@ final class ImproviseSession {
     }
     /// The idea played and how it was heard, until it moves up.
     @ObservationIgnored private var pendingNotes: [Int] = []
+    /// The notes ringing in the latest update while the idea moves up. One that arrives then and
+    /// rings on unchanged is counted only once, so it would be missing from `pendingNotes`.
+    @ObservationIgnored private var movingNotes: [Int] = []
 
     /// Longest run of ideas followed, ever.
     private(set) var personalBest: Int
@@ -367,7 +370,11 @@ final class ImproviseSession {
         // x-4-6-6-6-4 drifted to x-4-3-1-2-1). A note heard once counts only while it rings,
         // so a passing overtone doesn't stick.
         let counted = Set(strumCounts.filter { $0.value >= 2 }.keys)
-        if moving { pendingNotes = Array(Set(pendingNotes).union(counted)).sorted(); return false }
+        if moving {
+            pendingNotes = Array(Set(pendingNotes).union(counted)).sorted()
+            movingNotes = notes
+            return false
+        }
         guard current != nil else { return false }
         keptNotes = Array(Set(keptNotes).union(counted)).sorted()
         let all = Array(Set(keptNotes).union(notes)).sorted()
@@ -378,6 +385,7 @@ final class ImproviseSession {
 
     func played(_ option: ChordSuggestion, notes: [Int] = []) {
         pendingNotes = notes
+        movingNotes = []
         playedOption = option.id
         offList = nil
         stats.followed += 1
@@ -390,7 +398,7 @@ final class ImproviseSession {
     }
 
     func advance(to option: ChordSuggestion) {
-        playedNotes = pendingNotes
+        playedNotes = Array(Set(pendingNotes).union(movingNotes)).sorted()
         keptNotes = pendingNotes
         current = option.chord
         // Show it the way it was played, and keep the next ideas near there.
