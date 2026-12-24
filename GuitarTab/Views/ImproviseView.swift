@@ -101,7 +101,7 @@ struct ImproviseView: View {
                 if session.holding { waitForQuiet() }
             }
             // The chord's notes fill in just after it's named; show the shape that matches.
-            guard audio.followState.sequence == session.acceptedSequence, session.refine(notes) else { return }
+            guard audio.followState.sequence == session.acceptedSequence, session.refine() else { return }
             if let chord = session.current, let list = session.voicings[chord.id] {
                 withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
                     session.voicingIndex[chord.id] = session.pick(list, for: chord)
@@ -257,12 +257,17 @@ final class ImproviseSession {
     @ObservationIgnored var openNotes: [Int] = []
     /// Notes heard in the chord you played, to show it in the shape you used.
     @ObservationIgnored private var playedNotes: [Int] = []
-    /// The notes this strum has rung for sure (at the start, or in two updates or more).
-    @ObservationIgnored private var keptNotes: [Int] = []
+    /// When each note now ringing in the latest strum came in, and how long the others rang.
+    @ObservationIgnored private var ringing: [Int: Date] = [:]
+    @ObservationIgnored private var rang: [Int: TimeInterval] = [:]
+    /// How long a note must ring to count toward the shape once it's gone. A pick's overtones
+    /// can come and go in a few hundredths of a second.
+    static let ringTime = 0.2
     /// How many updates of the latest strum each note was in.
     @ObservationIgnored private var strumCounts: [Int: Int] = [:]
     func beginStrum(_ notes: [Int]) {
-        strumCounts = [:]; countStrum(notes)
+        strumCounts = [:]; ringing = [:]; rang = [:]
+        countStrum(notes)
         holding = false; quietCheck?.cancel()
     }
     /// The follower count of the last chord heard strummed.
@@ -272,16 +277,25 @@ final class ImproviseSession {
     @ObservationIgnored var quietCheck: Task<Void, Never>?
     /// How long the notes must hold still before a held strum is decided.
     static let quietTime = 0.15
-    func countStrum(_ notes: [Int]) { for n in notes { strumCounts[n, default: 0] += 1 } }
+    func countStrum(_ notes: [Int]) {
+        for n in notes { strumCounts[n, default: 0] += 1 }
+        let now = Date()
+        for (n, since) in ringing where !notes.contains(n) {
+            rang[n, default: 0] += now.timeIntervalSince(since)
+            ringing[n] = nil
+        }
+        for n in notes where ringing[n] == nil { ringing[n] = now }
+    }
+    /// The notes ringing now, plus those that rang long enough this strum and have faded.
+    private var shapeNotes: [Int] {
+        Set(ringing.keys).union(rang.filter { $0.value >= Self.ringTime }.keys).sorted()
+    }
     /// The notes now, plus any heard in at least two updates of this strum.
     func heardNotes(now: [Int]) -> [Int] {
         Set(now).union(strumCounts.filter { $0.value >= 2 }.keys).sorted()
     }
     /// The idea played and how it was heard, until it moves up.
     @ObservationIgnored private var pendingNotes: [Int] = []
-    /// The notes ringing in the latest update while the idea moves up. One that arrives then and
-    /// rings on unchanged is counted only once, so it would be missing from `pendingNotes`.
-    @ObservationIgnored private var movingNotes: [Int] = []
 
     /// Longest run of ideas followed, ever.
     private(set) var personalBest: Int
@@ -303,7 +317,6 @@ final class ImproviseSession {
     func start(with raw: Chord, notes: [Int] = []) {
         let chord = Self.respelled(raw, style: Improviser.guessKey([raw])?.style ?? .sharps)
         playedNotes = notes
-        keptNotes = notes
         current = chord
         path = [chord]
         offList = nil
@@ -364,28 +377,18 @@ final class ImproviseSession {
 
     /// Fuller notes for the chord just heard. Returns true when the chord on screen should
     /// be shown again in a better-matching shape.
-    func refine(_ notes: [Int]) -> Bool {
-        // Every note this strum rang in two updates or more, not just the ones still ringing:
-        // once the low string fades, the notes left also fit a smaller shape higher up (D♭
-        // x-4-6-6-6-4 drifted to x-4-3-1-2-1). A note heard once counts only while it rings,
-        // so a passing overtone doesn't stick.
-        let counted = Set(strumCounts.filter { $0.value >= 2 }.keys)
-        if moving {
-            pendingNotes = Array(Set(pendingNotes).union(counted)).sorted()
-            movingNotes = notes
-            return false
-        }
-        guard current != nil else { return false }
-        keptNotes = Array(Set(keptNotes).union(counted)).sorted()
-        let all = Array(Set(keptNotes).union(notes)).sorted()
-        guard all != playedNotes else { return false }
-        playedNotes = all
+    func refine() -> Bool {
+        // Every string this strum rang, not just the ones still ringing: once the low string
+        // fades, the notes left also fit a smaller shape higher up.
+        let strum = shapeNotes
+        if moving { pendingNotes = strum; return false }
+        guard current != nil, strum != playedNotes else { return false }
+        playedNotes = strum
         return true
     }
 
     func played(_ option: ChordSuggestion, notes: [Int] = []) {
-        pendingNotes = notes
-        movingNotes = []
+        pendingNotes = shapeNotes.isEmpty ? notes : shapeNotes
         playedOption = option.id
         offList = nil
         stats.followed += 1
@@ -398,8 +401,7 @@ final class ImproviseSession {
     }
 
     func advance(to option: ChordSuggestion) {
-        playedNotes = Array(Set(pendingNotes).union(movingNotes)).sorted()
-        keptNotes = pendingNotes
+        playedNotes = pendingNotes
         current = option.chord
         // Show it the way it was played, and keep the next ideas near there.
         if let list = voicings[option.chord.id] { voicingIndex[option.chord.id] = pick(list, for: option.chord) }
@@ -422,7 +424,7 @@ final class ImproviseSession {
         guard path.count >= 2 else { return }
         path.removeLast()
         current = path.last
-        playedNotes = []; keptNotes = []
+        playedNotes = []
         stats.streak = 0
         offList = nil
         if let c = current, let v = voicing(for: c) { handFret = v.baseFret }
@@ -439,7 +441,7 @@ final class ImproviseSession {
         stats = ImproviseStats()
         holding = false; quietCheck?.cancel()
         handFret = 0
-        playedNotes = []; keptNotes = []
+        playedNotes = []
         refresh()
     }
 
