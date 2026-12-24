@@ -50,6 +50,7 @@ extension ChordRecognizer {
     /// count as struck, and the chord fell back to its power chord (in recorded strums the 3rd
     /// was a counted string in 46 of 51 such chords, and in 3 of 36 with no 3rd played).
     /// Only for a plain major or minor, so no other name loosens.
+    /// Naming only: in Learn it accepted a plain G on recorded Gmaj9 strums.
     public static func ringingThird<S: Collection>(_ frames: [PolyphonicFrame], chord: Chord, struck notes: S) -> [Int] where S.Element == Int {
         guard chord.type.id == "maj" || chord.type.id == "m" else { return [] }
         let root = chord.root.pitchClass, fifth = root + 7
