@@ -73,6 +73,16 @@ final class AnalysisWorker: @unchecked Sendable {
         lock.lock(); recordLog = ["time_s,kind,detail"]; lock.unlock()
     }
 
+    /// Adds a line from the app (what a page heard and did) to the log being recorded, at the
+    /// latest analysis time, so it lines up with the readings.
+    func appendLog(_ kind: String, _ detail: String) {
+        lock.lock(); defer { lock.unlock() }
+        guard recordLog != nil else { return }
+        let clean = detail.replacingOccurrences(of: "\n", with: " ")
+        recordLog?.append(String(format: "%.4f,", latestTime) + kind + "," + clean)
+    }
+    private var latestTime: Double = 0
+
     func stopLog() -> [String] {
         lock.lock(); defer { lock.unlock() }
         let log = recordLog ?? []
@@ -153,6 +163,7 @@ final class AnalysisWorker: @unchecked Sendable {
             snapshot.frequency = stabilizer.frequency
             lock.unlock()
         case let .chord(frame, time):
+            lock.lock(); latestTime = time; lock.unlock()
             onChordFrame?(frame, time)
             namer.style = config.style
             namer.lowestNote = config.lowestNote
@@ -303,6 +314,13 @@ final class AudioMonitor {
     @ObservationIgnored private var stopRequested = false
     /// Seconds recorded so far.
     private(set) var recordingElapsed: TimeInterval = 0
+
+    /// While a test is recording: adds what a page heard and did to its log (Improvise's history).
+    func logEvent(_ kind: String, _ detail: String) {
+        guard recordStarted != nil else { return }
+        worker?.appendLog(kind, detail)
+    }
+    var isRecording: Bool { recordingProgress != nil && recordStarted != nil }
 
     /// Ends the diagnostic recording and saves it.
     func stopRecording() {
