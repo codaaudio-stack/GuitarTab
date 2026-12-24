@@ -361,7 +361,7 @@ public final class ChordFollower: @unchecked Sendable {
         guard !late.isEmpty else { return nil }
         let pcs = chord.pitchClasses
         let candidates = Set(late.flatMap { $0.1.notes.map(\.midi) }).filter { m in
-            m < low && pcs.contains(PitchClass(m)) && PitchClass(m) != chord.bassPitch
+            m < low && m >= lowestNote && pcs.contains(PitchClass(m)) && PitchClass(m) != chord.bassPitch
         }
         let best = candidates.filter { m in
             let l = mean(late, m)
@@ -373,7 +373,7 @@ public final class ChordFollower: @unchecked Sendable {
     }
 
     /// How strong, on average once the strum rings, a low string passed over at naming must be.
-    public static var lowerBassFloor: Float = 0.1
+    public static var lowerBassFloor: Float = 0.12
 
     /// The notes named at the attack, settled by how each one fades. A note an octave or a
     /// twelfth above a clear lower note is that string's harmonic if it fades with it, and a
