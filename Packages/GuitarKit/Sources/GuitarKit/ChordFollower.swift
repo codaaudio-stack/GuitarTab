@@ -50,11 +50,6 @@ public final class ChordFollower: @unchecked Sendable {
     /// How long after naming a chord its notes keep being refined.
     public var refineTime = 0.4
     private var shapeFrames: [PolyphonicFrame] = []
-    /// How long after naming a chord a string of it that starts late still joins its notes:
-    /// a slow strum's high E can ring in after the name and the refine (D♭ x-4-6-6-6-4's G♯4).
-    public var lateStringTime = 1.0
-    /// Strings of the chord that started after it was named, kept through the refine.
-    private var lateStrings: Set<Int> = []
     /// How long after naming a chord to look again at which notes ring on. An overtone dies
     /// with its string; a played string rings on: a high E's F♯ is a twelfth above the A
     /// string's B, and only time tells them apart.
@@ -189,13 +184,13 @@ public final class ChordFollower: @unchecked Sendable {
         let sequence = state.sequence
         state = State(); state.sequence = sequence
         armed = true; armedAt = 0; quietest = .infinity; recent = []; frames = []; chords = [:]; timed = []; track = []; lateDone = true
-        onsets.reset(); recentFrames = []; struck = []; lateStrings = []
+        onsets.reset(); recentFrames = []; struck = []
     }
 
     public func reset() {
         lock.lock(); defer { lock.unlock() }
         state = State(); armed = true; armedAt = 0; quietest = .infinity; recent = []; frames = []; chords = [:]; timed = []; track = []; lateDone = true
-        onsets.reset(); recentFrames = []; struck = []; lateStrings = []
+        onsets.reset(); recentFrames = []; struck = []
     }
 
     public func process(_ frame: PolyphonicFrame, time: Double) {
@@ -206,10 +201,9 @@ public final class ChordFollower: @unchecked Sendable {
         // A new strum: the level jumps well above the quietest point since the last chord.
         if !armed {
             if frame.level > max(quietest * 2, 1e-4) {
-                armed = true; recent = []; frames = []; armedAt = time; shapeFrames = []; timed = []; lateDone = true; struck = []; lateStrings = []
+                armed = true; recent = []; frames = []; armedAt = time; shapeFrames = []; timed = []; lateDone = true; struck = []
             } else {
                 confirmStrum(time)
-                addLateStrings(frame, time: time)
                 if !lateDone {
                     track.append((time, frame))
                     if time - state.time >= lateTime { lateDone = true; lateRename() }
@@ -221,7 +215,7 @@ public final class ChordFollower: @unchecked Sendable {
                     shapeFrames.append(frame)
                     let window = Array(shapeFrames.suffix(pool * 2))
                     let pooled = Self.pooled(window)
-                    let notes = Array(Set(Self.playedNotes(pooled)).union(lateStrings)).sorted()
+                    let notes = Self.playedNotes(pooled)
                     if notes != state.notes { state.notes = notes; state.bassClear = Self.bassIsClear(pooled, notes: notes) }
                     // The name too: if the late strings add chord tones (G A D, then F♯ and B:
                     // Gsus2 becomes Gmaj9), the fuller name replaces it, same strum.
@@ -303,31 +297,6 @@ public final class ChordFollower: @unchecked Sendable {
         return added.isSubset(of: hit)
     }
 
-    /// A string of the chord picked after it was named (the last string of a slow strum).
-    /// It must start fresh after the name, so a note left ringing from before, or the bass's
-    /// own harmonic (which starts with the bass), never joins. It only adds the chord's own
-    /// tones above the bass: the name and bass stay, only the shape shown can change.
-    private func addLateStrings(_ frame: PolyphonicFrame, time: Double) {
-        guard let chord = state.chord, time - state.time <= lateStringTime, let low = state.notes.first else { return }
-        let latest = recentFrames.suffix(3)
-        func ringing(_ n: Int) -> Bool { latest.filter { f in f.notes.contains { $0.midi == n && $0.strength >= 0.1 } }.count >= min(2, latest.count) }
-        let added = frame.notes.filter { n in
-            n.strength >= Self.lateStringFloor && n.midi > low && n.midi <= Self.highest
-                && chord.pitchClasses.contains(n.pitchClass) && !state.notes.contains(n.midi)
-                && (onsets.started[n.midi].map { $0 > state.time + settle } ?? false) && ringing(n.midi)
-                // An octave, twelfth or two octaves over a note still ringing is most likely its
-                // harmonic (Dm's D5 over the D4): it joins only if it rings at least as loud.
-                && !frame.notes.contains { m in state.notes.contains(m.midi) && Self.octaveLike.contains(n.midi - m.midi) && m.strength > n.strength }
-        }.map(\.midi)
-        guard !added.isEmpty else { return }
-        lateStrings.formUnion(added)
-        state.notes = Array(Set(state.notes).union(added)).sorted()
-    }
-    /// An octave, a twelfth, two octaves and the 5th and 6th harmonics, in semitones.
-    static let octaveLike: Set<Int> = [12, 19, 24, 28, 31]
-    /// How strong a late string must ring (in its reading) to join.
-    static let lateStringFloor: Float = 0.3
-
     /// Whether the chord named was strummed: three of its tones or more struck together on
     /// separate strings (a power chord: root and 5th), not one note with its harmonics or a
     /// melody's notes ringing on. Strings can come in a little after the name; keep looking.
@@ -368,7 +337,7 @@ public final class ChordFollower: @unchecked Sendable {
         }
         guard better.id != current.id else { return }
         state.chord = better
-        state.notes = Array(Set(notes).union(lateStrings)).sorted()
+        state.notes = notes
         state.revision += 1
     }
 
