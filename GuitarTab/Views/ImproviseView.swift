@@ -257,6 +257,8 @@ final class ImproviseSession {
     @ObservationIgnored var openNotes: [Int] = []
     /// Notes heard in the chord you played, to show it in the shape you used.
     @ObservationIgnored private var playedNotes: [Int] = []
+    /// The notes this strum has rung for sure (at the start, or in two updates or more).
+    @ObservationIgnored private var keptNotes: [Int] = []
     /// How many updates of the latest strum each note was in.
     @ObservationIgnored private var strumCounts: [Int: Int] = [:]
     func beginStrum(_ notes: [Int]) {
@@ -298,6 +300,7 @@ final class ImproviseSession {
     func start(with raw: Chord, notes: [Int] = []) {
         let chord = Self.respelled(raw, style: Improviser.guessKey([raw])?.style ?? .sharps)
         playedNotes = notes
+        keptNotes = notes
         current = chord
         path = [chord]
         offList = nil
@@ -359,13 +362,15 @@ final class ImproviseSession {
     /// Fuller notes for the chord just heard. Returns true when the chord on screen should
     /// be shown again in a better-matching shape.
     func refine(_ notes: [Int]) -> Bool {
-        // Every note this strum rang (heard in two updates or more), not just the ones still
-        // ringing: once the low string fades, the notes left also fit a smaller shape higher
-        // up (D♭ x-4-6-6-6-4 drifted to x-4-3-1-2-1).
-        let strum = heardNotes(now: notes)
-        if moving { pendingNotes = Array(Set(pendingNotes).union(strum)).sorted(); return false }
+        // Every note this strum rang in two updates or more, not just the ones still ringing:
+        // once the low string fades, the notes left also fit a smaller shape higher up (D♭
+        // x-4-6-6-6-4 drifted to x-4-3-1-2-1). A note heard once counts only while it rings,
+        // so a passing overtone doesn't stick.
+        let counted = Set(strumCounts.filter { $0.value >= 2 }.keys)
+        if moving { pendingNotes = Array(Set(pendingNotes).union(counted)).sorted(); return false }
         guard current != nil else { return false }
-        let all = Array(Set(playedNotes).union(strum)).sorted()
+        keptNotes = Array(Set(keptNotes).union(counted)).sorted()
+        let all = Array(Set(keptNotes).union(notes)).sorted()
         guard all != playedNotes else { return false }
         playedNotes = all
         return true
@@ -386,6 +391,7 @@ final class ImproviseSession {
 
     func advance(to option: ChordSuggestion) {
         playedNotes = pendingNotes
+        keptNotes = pendingNotes
         current = option.chord
         // Show it the way it was played, and keep the next ideas near there.
         if let list = voicings[option.chord.id] { voicingIndex[option.chord.id] = pick(list, for: option.chord) }
@@ -408,7 +414,7 @@ final class ImproviseSession {
         guard path.count >= 2 else { return }
         path.removeLast()
         current = path.last
-        playedNotes = []
+        playedNotes = []; keptNotes = []
         stats.streak = 0
         offList = nil
         if let c = current, let v = voicing(for: c) { handFret = v.baseFret }
@@ -425,7 +431,7 @@ final class ImproviseSession {
         stats = ImproviseStats()
         holding = false; quietCheck?.cancel()
         handFret = 0
-        playedNotes = []
+        playedNotes = []; keptNotes = []
         refresh()
     }
 
