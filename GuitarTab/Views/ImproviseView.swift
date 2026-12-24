@@ -359,9 +359,15 @@ final class ImproviseSession {
     /// Fuller notes for the chord just heard. Returns true when the chord on screen should
     /// be shown again in a better-matching shape.
     func refine(_ notes: [Int]) -> Bool {
-        if moving { pendingNotes = notes; return false }
+        // Every note this strum rang (heard in two updates or more), not just the ones still
+        // ringing: once the low string fades, the notes left also fit a smaller shape higher
+        // up (D♭ x-4-6-6-6-4 drifted to x-4-3-1-2-1).
+        let strum = heardNotes(now: notes)
+        if moving { pendingNotes = Array(Set(pendingNotes).union(strum)).sorted(); return false }
         guard current != nil else { return false }
-        playedNotes = notes
+        let all = Array(Set(playedNotes).union(strum)).sorted()
+        guard all != playedNotes else { return false }
+        playedNotes = all
         return true
     }
 
