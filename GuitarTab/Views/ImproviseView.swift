@@ -131,6 +131,7 @@ struct ImproviseView: View {
     private func heard(_ chord: Chord, notes: [Int] = [], whole: Bool = false, bassClear: Bool = true, settled: Bool = false) {
         guard !session.moving else { return }
         session.openNotes = settings.tuning.openNotes
+        session.sustainedNotes = audio.followState.sustained
         if session.current == nil {
             session.acceptedSequence = session.seenSequence
             withAnimation(.spring(response: 0.45, dampingFraction: 0.85)) { session.start(with: chord, notes: notes) }
@@ -257,6 +258,8 @@ final class ImproviseSession {
     private(set) var handFret = 0
     /// The guitar's open strings (MIDI), to turn shapes into notes.
     @ObservationIgnored var openNotes: [Int] = []
+    /// The follower's sustained notes for this strum (see `ChordFollower.State.sustained`).
+    @ObservationIgnored var sustainedNotes: Set<Int> = []
     /// Notes heard in the chord you played, to show it in the shape you used.
     @ObservationIgnored private var playedNotes: [Int] = []
     /// When each note now ringing in the latest strum came in, and how long the others rang.
@@ -343,7 +346,10 @@ final class ImproviseSession {
         // An open string heard only as its 3rd partial: open D3 a whole tone over C3 can't be
         // told from it, and shows only as A4 (Gsus4 3-3-0-0-1-3 heard as C5/G or Gsus2sus4).
         // With the D in place of that A, the notes are exactly the idea's.
-        if let open = Self.openStringAsTwelfth(options, notes: notes, openNotes: openNotes) { return open }
+        if let open = Self.openStringAsTwelfth(options, notes: notes, openNotes: openNotes, sustained: sustainedNotes, plays: { o, note in
+            guard let v = self.voicing(for: o.chord) else { return false }
+            return v.frets.indices.contains { $0 < self.openNotes.count && v.frets[$0] == 0 && self.openNotes[$0] == note }
+        }) { return open }
         // A power chord is only ever a power-chord idea: root and 5th aren't C or Cm, and the
         // 5th's overtone (C G plus a faint D) isn't Gsus4 or Csus2.
         if heard.type.id == "5" { return nil }
@@ -376,10 +382,15 @@ final class ImproviseSession {
     /// the open string is the idea's tone but not heard, its 12th is heard and is no tone of
     /// the idea nor another note's harmonic, and swapping one for the other gives exactly the
     /// idea's notes, bass included.
-    static func openStringAsTwelfth(_ options: [ChordSuggestion], notes: [Int], openNotes: [Int]) -> ChordSuggestion? {
+    /// The 12th may also be a faint note the detector held for several readings in a row
+    /// (`sustained`), short of `notes`; then only an idea whose shape plays that open string
+    /// (`plays`) counts.
+    static func openStringAsTwelfth(_ options: [ChordSuggestion], notes: [Int], openNotes: [Int],
+                                    sustained: Set<Int> = [], plays: (ChordSuggestion, Int) -> Bool = { _, _ in false }) -> ChordSuggestion? {
         let heard = Set(notes)
-        for open in openNotes where !heard.contains(open) && heard.contains(open + 19) {
+        for open in openNotes where !heard.contains(open) && (heard.contains(open + 19) || sustained.contains(open + 19)) {
             let twelfth = open + 19
+            let onlySustained = !heard.contains(twelfth)
             guard !heard.contains(where: { m in m < twelfth && [12, 19, 24, 28, 31].contains(twelfth - m) }) else { continue }
             let fixed = heard.subtracting([twelfth]).union([open])
             let pcs = Set(fixed.map { PitchClass($0) })
@@ -387,6 +398,7 @@ final class ImproviseSession {
             if let o = options.first(where: { o in
                 o.chord.pitchClasses == pcs && !o.chord.pitchClasses.contains(PitchClass(twelfth))
                     && o.chord.bassPitch == PitchClass(low)
+                    && (!onlySustained || plays(o, open))
             }) { return o }
         }
         return nil

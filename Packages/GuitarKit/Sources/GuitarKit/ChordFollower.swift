@@ -22,6 +22,10 @@ public final class ChordFollower: @unchecked Sendable {
         /// True once the chord was heard strummed (see `confirmStrum`); a chord named from one
         /// note and its harmonics, or from a melody ringing on, stays false. Bumps `revision`.
         public var strum = false
+        /// Notes the detector heard for `sustainedFrames` readings in a row this strum, however
+        /// faint. Evidence kept apart from `notes` and naming: a weak open string's 12th (open
+        /// D3 under C3 shows only as A4) holds while a passing harmonic flickers.
+        public var sustained: Set<Int> = []
         public init() {}
     }
 
@@ -32,6 +36,9 @@ public final class ChordFollower: @unchecked Sendable {
     public var settle = 0.08
     public var style: AccidentalStyle = .sharps
     public var lowestNote = 40
+    /// Readings in a row a note needs to count in `State.sustained`.
+    public var sustainedFrames = 5
+    private var runs: [Int: Int] = [:]
 
     private let lock = NSLock()
     private var state = State()
@@ -189,24 +196,32 @@ public final class ChordFollower: @unchecked Sendable {
         let sequence = state.sequence
         state = State(); state.sequence = sequence
         armed = true; armedAt = 0; quietest = .infinity; recent = []; frames = []; chords = [:]; timed = []; track = []; lateDone = true
-        onsets.reset(); recentFrames = []; struck = []
+        onsets.reset(); recentFrames = []; struck = []; runs = [:]
     }
 
     public func reset() {
         lock.lock(); defer { lock.unlock() }
         state = State(); armed = true; armedAt = 0; quietest = .infinity; recent = []; frames = []; chords = [:]; timed = []; track = []; lateDone = true
-        onsets.reset(); recentFrames = []; struck = []
+        onsets.reset(); recentFrames = []; struck = []; runs = [:]
     }
 
     public func process(_ frame: PolyphonicFrame, time: Double) {
         lock.lock(); defer { lock.unlock() }
         guard enabled else { return }
         onsets.process(frame, time: time)
+        let present = Set(frame.notes.map(\.midi))
+        runs = runs.filter { present.contains($0.key) }
+        for m in present { runs[m, default: 0] += 1 }
         recentFrames.append(frame); if recentFrames.count > 8 { recentFrames.removeFirst() }
         // A new strum: the level jumps well above the quietest point since the last chord.
+        if !armed, state.chord != nil {
+            let long = runs.filter { $0.value >= sustainedFrames }.keys
+            if !long.allSatisfy(state.sustained.contains) { state.sustained.formUnion(long) }
+        }
         if !armed {
             if frame.level > max(quietest * 2, 1e-4) {
                 armed = true; recent = []; frames = []; armedAt = time; shapeFrames = []; timed = []; lateDone = true; struck = []
+                runs = [:]
             } else {
                 confirmStrum(time)
                 if !lateDone {
@@ -278,6 +293,7 @@ public final class ChordFollower: @unchecked Sendable {
         state.settled = false
         state.chord = chord
         state.time = time
+        state.sustained = Set(runs.filter { $0.value >= sustainedFrames }.keys)
         state.notes = Self.playedNotes(Self.pooled(frames))
         state.bassClear = Self.bassIsClear(Self.pooled(frames), notes: state.notes)
         shapeFrames = frames
