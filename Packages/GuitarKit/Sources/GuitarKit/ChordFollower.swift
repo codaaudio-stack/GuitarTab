@@ -318,8 +318,13 @@ public final class ChordFollower: @unchecked Sendable {
     /// they fade, and the chord's fuller name if they add tones to it (the same root and bass).
     private func lateRename() {
         defer { track = [] }
-        guard let current = state.chord else { return }
+        guard var current = state.chord else { return }
         state.settled = true
+        if let lower = lowerBass(current) {
+            current = current.withBass(lower == current.root.pitchClass ? nil : lower, style: style)
+            state.chord = current
+            state.revision += 1
+        }
         let root = current.root.pitchClass, bass = current.bassPitch
         guard let notes = Self.lateNotes(track, named: state.notes, root: root, announced: state.time, lateTime: lateTime, outlast: outlast),
               let low = notes.first, PitchClass(low) == bass else { return }
@@ -342,6 +347,33 @@ public final class ChordFollower: @unchecked Sendable {
         state.notes = notes
         state.revision += 1
     }
+
+    /// A faint low string the naming passed over. The chord was named over the lowest note
+    /// clear enough to count (Dmaj7/C♯), but a chord tone below it, struck in this strum,
+    /// that holds or grows as the strum rings (D3 .10 then .26) is the string really lowest.
+    private func lowerBass(_ chord: Chord) -> PitchClass? {
+        guard let low = state.notes.first else { return nil }
+        func mean(_ fs: ArraySlice<(Double, PolyphonicFrame)>, _ m: Int) -> Float {
+            fs.isEmpty ? 0 : fs.reduce(0) { $0 + ($1.1.notes.first { $0.midi == m }?.strength ?? 0) } / Float(fs.count)
+        }
+        let attack = track.filter { $0.0 <= state.time + 0.1 }[...]
+        let late = track.filter { $0.0 >= state.time + lateTime - 0.15 }[...]
+        guard !late.isEmpty else { return nil }
+        let pcs = chord.pitchClasses
+        let candidates = Set(late.flatMap { $0.1.notes.map(\.midi) }).filter { m in
+            m < low && pcs.contains(PitchClass(m)) && PitchClass(m) != chord.bassPitch
+        }
+        let best = candidates.filter { m in
+            let l = mean(late, m)
+            return l >= Self.lowerBassFloor && l >= mean(attack, m)
+                && (onsets.started[m].map { $0 >= armedAt - ChordRecognizer.strumLead } ?? false)
+        }
+        .min()
+        return best.map { PitchClass($0) }
+    }
+
+    /// How strong, on average once the strum rings, a low string passed over at naming must be.
+    public static var lowerBassFloor: Float = 0.1
 
     /// The notes named at the attack, settled by how each one fades. A note an octave or a
     /// twelfth above a clear lower note is that string's harmonic if it fades with it, and a
