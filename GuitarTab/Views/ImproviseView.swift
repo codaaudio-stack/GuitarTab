@@ -903,7 +903,7 @@ private struct RecordTestButton: View {
         Button {
             if audio.isRecording { audio.stopRecording() } else { audio.recordDiagnostic() }
         } label: {
-            Label(audio.isRecording ? String(format: "Stop %d:%02d", Int(audio.recordingElapsed) / 60, Int(audio.recordingElapsed) % 60) : "Record",
+            Label(audio.isRecording ? String(format: "%d:%02d", Int(audio.recordingElapsed) / 60, Int(audio.recordingElapsed) % 60) : "Record",
                   systemImage: audio.isRecording ? "stop.circle.fill" : "record.circle")
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(audio.isRecording ? Color.red : Theme.textSecondary)
