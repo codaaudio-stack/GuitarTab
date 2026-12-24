@@ -328,8 +328,7 @@ final class ImproviseSession {
         refresh()
     }
 
-    /// The idea that matches what was heard. A bare root and fifth (the third didn't ring
-    /// out) matches a major or minor idea on that root, the basic one first.
+    /// The idea that matches what was heard. A bare root and fifth matches only a power-chord idea.
     /// With `notesFirst`, the notes decide when they hold tones the name lacks (the name was
     /// given before they rang in).
     func option(matching heard: Chord, notes: [Int] = [], whole: Bool = false, bassClear: Bool = true, notesFirst: Bool = false) -> ChordSuggestion? {
@@ -337,6 +336,9 @@ final class ImproviseSession {
         let options = bassClear ? self.options : self.options.filter { $0.chord.bass == nil }
         let nameBehind = notesFirst && !Set(notes.map { PitchClass($0) }).isSubset(of: heard.pitchClasses)
         if !nameBehind, let exact = options.first(where: { $0.chord.sameSound(as: heard) }) { return exact }
+        // A power chord is only ever a power-chord idea: root and 5th aren't C or Cm, and the
+        // 5th's overtone (C G plus a faint D) isn't Gsus4 or Csus2.
+        if heard.type.id == "5" { return nil }
         // The same notes under another name (A D F♯ G E is both D(add9,add11)/A and A13sus4):
         // an idea whose tones cover what was played, and nothing played outside them.
         let pcs = notes.isEmpty ? heard.pitchClasses : Set(notes.map { PitchClass($0) })
@@ -356,12 +358,7 @@ final class ImproviseSession {
         func fit(_ o: ChordSuggestion) -> Int {
             (o.chord.bassPitch == bass ? 2 : 0) + (pcs.isSubset(of: o.chord.pitchClasses) ? 1 : 0)
         }
-        if let best = byNotes.max(by: { fit($0) < fit($1) }) { return best }
-        guard heard.type.id == "5" else { return nil }
-        return options.first { o in
-            o.chord.root.pitchClass == heard.root.pitchClass && o.chord.bass == nil && heard.bass == nil
-                && ["maj", "m"].contains(o.chord.type.id)
-        }
+        return byNotes.max(by: { fit($0) < fit($1) })
     }
 
     /// Another idea that holds every note heard and one or two more, with the heard bass as

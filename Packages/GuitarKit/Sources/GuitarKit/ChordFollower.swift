@@ -223,8 +223,10 @@ public final class ChordFollower: @unchecked Sendable {
                         let guesses = pooled.notes.count >= 3 ? ChordRecognizer.identify(pooled, style: style, limit: 6, lowestNote: lowestNote) : []
                         let overtones = Self.faintFifths(pooled, sources: window)
                         if let better = Self.withThird(Self.name(guesses, overtones: overtones, style: style, pooled: pooled), pooled: pooled, frames: window, style: style),
-                           better.id != current.id, better.root.pitchClass == current.root.pitchClass,
-                           better.pitchClasses.isStrictSuperset(of: current.pitchClasses) {
+                           better.id != current.id,
+                           better.root.pitchClass == current.root.pitchClass
+                               ? better.pitchClasses.isStrictSuperset(of: current.pitchClasses) && fills(better, current)
+                               : lateRoot(better, over: current, notes: notes) {
                             state.chord = better
                             state.revision += 1
                         }
@@ -270,6 +272,31 @@ public final class ChordFollower: @unchecked Sendable {
         chords = [:]
     }
 
+    /// A power chord grows into a fuller name only from a string struck in this strum: a 3rd
+    /// that is an overtone of the root or 5th (or another string still ringing) keeps it a "5".
+    private func fills(_ better: Chord, _ current: Chord, pcs: Set<PitchClass>? = nil) -> Bool {
+        guard current.type.id == "5" else { return true }
+        let added = (pcs ?? better.pitchClasses).subtracting(current.pitchClasses)
+        let hit = Set(ChordRecognizer.struck(recentFrames, onsets: onsets, since: armedAt - ChordRecognizer.strumLead, tones: added).map { PitchClass($0) })
+        return added.isSubset(of: hit)
+    }
+
+    /// A slow strum's last strings can hold the chord's root: B♭ D♭ G named B♭m6, then the
+    /// high E♭ rings in and it's E♭7/B♭. Take the new root only if the bass stays and every
+    /// added tone is a string struck in this strum, not an overtone or a note left ringing.
+    private func lateRoot(_ better: Chord, over current: Chord, notes: [Int]) -> Bool {
+        // The bass stays, every note heard is in the new name, and the new name's own tones
+        // (here the E♭) came from strings struck in this strum.
+        let heard = Set(notes.map { PitchClass($0) })
+        guard better.bassPitch == current.bassPitch, heard.isSubset(of: better.pitchClasses),
+              better.pitchClasses.isSubset(of: heard) else { return false }
+        let added = better.pitchClasses.subtracting(current.pitchClasses)
+        // One or two strings came in late; more is another chord, not this strum filling in.
+        guard added.count <= 2 else { return false }
+        let hit = Set(ChordRecognizer.struck(recentFrames, onsets: onsets, since: armedAt - ChordRecognizer.strumLead, tones: added).map { PitchClass($0) })
+        return added.isSubset(of: hit)
+    }
+
     /// Whether the chord named was strummed: three of its tones or more struck together on
     /// separate strings (a power chord: root and 5th), not one note with its harmonics or a
     /// melody's notes ringing on. Strings can come in a little after the name; keep looking.
@@ -277,7 +304,10 @@ public final class ChordFollower: @unchecked Sendable {
         guard !state.strum, let chord = state.chord, time - state.time <= strumTime else { return }
         struck.formUnion(ChordRecognizer.struck(recentFrames, onsets: onsets, since: armedAt - ChordRecognizer.strumLead, tones: chord.pitchClasses))
         let heard = Set(state.notes.map { PitchClass($0) })
-        guard ChordRecognizer.confirmed(chord, struck: struck, style: style, otherTonesHeard: chord.pitchClasses.isSubset(of: heard)) != nil else { return }
+        guard let heardAs = ChordRecognizer.confirmed(chord, struck: struck, style: style, otherTonesHeard: chord.pitchClasses.isSubset(of: heard)) else { return }
+        // Only its root and 5th were struck (the 3rd named was an overtone or a string left
+        // ringing): it's that power chord.
+        if heardAs.type.id == "5", chord.type.id != "5" { state.chord = heardAs }
         state.strum = true
         state.revision += 1
     }
@@ -292,7 +322,7 @@ public final class ChordFollower: @unchecked Sendable {
         guard let notes = Self.lateNotes(track, named: state.notes, root: root, announced: state.time, lateTime: lateTime, outlast: outlast),
               let low = notes.first, PitchClass(low) == bass else { return }
         let pcs = Set(notes.map { PitchClass($0) })
-        guard pcs.isStrictSuperset(of: current.pitchClasses),
+        guard pcs.isStrictSuperset(of: current.pitchClasses), fills(Chord(root: root, type: current.type).withBass(nil), current, pcs: pcs),
               let type = ChordType.all.first(where: { t in Set(t.intervals.map { root + $0.semitones }).union([bass]) == pcs })
         else { return }
         let better = Chord(root: root, type: type, style: style).withBass(bass == root ? nil : bass, style: style)

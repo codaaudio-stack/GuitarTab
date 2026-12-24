@@ -50,8 +50,9 @@ extension ChordRecognizer {
     public static let strumLead = 0.3
 
     /// The chord as heard, or nil when it wasn't one: three of its tones or more struck together
-    /// on separate strings. A power chord needs its root and 5th; any other chord struck with
-    /// just its root and 5th is heard as that power chord.
+    /// on separate strings. A power chord needs its root and 5th and no 3rd; any other chord
+    /// struck with just its root and 5th is heard as that power chord. `otherTonesHeard` is no
+    /// longer used: kept so callers don't change.
     public static func confirmed(_ chord: Chord, frames: [PolyphonicFrame], onsets: NoteOnsets, since: Double,
                                  style: AccidentalStyle = .sharps, otherTonesHeard: Bool = false) -> Chord? {
         confirmed(chord, struck: struck(frames, onsets: onsets, since: since, tones: chord.pitchClasses), style: style, otherTonesHeard: otherTonesHeard)
@@ -65,11 +66,15 @@ extension ChordRecognizer {
         // A power chord's root and 5th sit on neighbouring strings: a 4th or 5th apart, or an
         // octave more. Not a high note over an open low string humming along.
         let powerChord = notes.contains { r in PitchClass(r) == root && notes.contains { f in PitchClass(f) == fifth && abs(f - r) <= 19 } }
-        if chord.type.id == "5" { return powerChord ? chord : nil }
+        // A power chord is its root and 5th alone: a 3rd struck with them makes it a full chord.
+        if chord.type.id == "5" {
+            let third = pcs.contains(root + 3) || pcs.contains(root + 4)
+            return powerChord && !third ? chord : nil
+        }
         if pcs.count >= 3 { return chord }
-        // A root and 5th struck together, with the chord's other tones heard too (quieter: the
-        // 3rd on a high string that rang softly). The strum itself was a real one.
-        if powerChord, otherTonesHeard { return chord }
+        // Only a root and 5th struck: a power chord, even when the chord's 3rd was heard too.
+        // That "3rd" is mostly the root's 5th harmonic or a string left ringing, and a soft
+        // high 3rd that rang alone is heard as it rings in (the follower's refine).
         guard powerChord, pcs.count == 2, let five = ChordType.all.first(where: { $0.id == "5" }) else { return nil }
         let bass = chord.bassPitch
         return Chord(root: root, type: five, style: style).withBass(bass == root || bass != fifth ? nil : bass, style: style)
