@@ -60,6 +60,7 @@ public final class ChordFollower: @unchecked Sendable {
     private var timed: [(Double, PolyphonicFrame)] = []
     private var track: [(Double, PolyphonicFrame)] = []
     private var lateDone = true
+    private var earlyBassDone = true
     /// Nothing above the high E's 12th fret is added late: up there it's a harmonic.
     static let highest = 76
     /// A note left out at the attack, or heard only once the strum rings, must be this clear
@@ -208,6 +209,15 @@ public final class ChordFollower: @unchecked Sendable {
                 confirmStrum(time)
                 if !lateDone {
                     track.append((time, frame))
+                    // Most strums are followed by the next before lateTime: check the bass
+                    // once sooner, when a passed-over low string has had time to steady.
+                    if !earlyBassDone, time - state.time >= earlyBassTime {
+                        earlyBassDone = true
+                        if let current = state.chord, let lower = lowerBass(current, from: earlyBassTime - 0.15) {
+                            state.chord = current.withBass(lower == current.root.pitchClass ? nil : lower, style: style)
+                            state.revision += 1
+                        }
+                    }
                     if time - state.time >= lateTime { lateDone = true; lateRename() }
                 }
                 quietest = min(quietest, frame.level)
@@ -266,7 +276,7 @@ public final class ChordFollower: @unchecked Sendable {
         struck = []
         state.strum = false
         confirmStrum(time)
-        track = timed; timed = []; lateDone = false
+        track = timed; timed = []; lateDone = false; earlyBassDone = false
         armed = false
         quietest = frame.level
         recent = []
@@ -320,7 +330,7 @@ public final class ChordFollower: @unchecked Sendable {
         defer { track = [] }
         guard var current = state.chord else { return }
         state.settled = true
-        if let lower = lowerBass(current) {
+        if let lower = lowerBass(current, from: lateTime - 0.15) {
             current = current.withBass(lower == current.root.pitchClass ? nil : lower, style: style)
             state.chord = current
             state.revision += 1
@@ -351,13 +361,13 @@ public final class ChordFollower: @unchecked Sendable {
     /// A faint low string the naming passed over. The chord was named over the lowest note
     /// clear enough to count (Dmaj7/C♯), but a chord tone below it, struck in this strum,
     /// that holds or grows as the strum rings (D3 .10 then .26) is the string really lowest.
-    private func lowerBass(_ chord: Chord) -> PitchClass? {
+    private func lowerBass(_ chord: Chord, from: Double) -> PitchClass? {
         guard let low = state.notes.first else { return nil }
         func mean(_ fs: ArraySlice<(Double, PolyphonicFrame)>, _ m: Int) -> Float {
             fs.isEmpty ? 0 : fs.reduce(0) { $0 + ($1.1.notes.first { $0.midi == m }?.strength ?? 0) } / Float(fs.count)
         }
         let attack = track.filter { $0.0 <= state.time + 0.1 }[...]
-        let late = track.filter { $0.0 >= state.time + lateTime - 0.15 }[...]
+        let late = track.filter { $0.0 >= state.time + from }[...]
         guard !late.isEmpty else { return nil }
         let pcs = chord.pitchClasses
         let candidates = Set(late.flatMap { $0.1.notes.map(\.midi) }).filter { m in
@@ -371,6 +381,9 @@ public final class ChordFollower: @unchecked Sendable {
         .min()
         return best.map { PitchClass($0) }
     }
+
+    /// When, after naming, the bass is first checked for a passed-over low string.
+    public var earlyBassTime = 0.3
 
     /// How strong, on average once the strum rings, a low string passed over at naming must be.
     public static var lowerBassFloor: Float = 0.12
