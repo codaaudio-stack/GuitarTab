@@ -113,6 +113,8 @@ struct ImproviseView: View {
             session.openNotes = settings.tuning.openNotes
             session.voicings = [:]
             session.voicingIndex = [:]
+            // The follower needs the new lowest string too, or a dropped low string is ignored.
+            audio.followChords(true)
             loadShapes()
         }
         .onReceive(NotificationCenter.default.publisher(for: .layoutSnapshotDemo)) { _ in
