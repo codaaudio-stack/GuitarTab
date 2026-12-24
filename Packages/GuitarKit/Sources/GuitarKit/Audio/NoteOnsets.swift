@@ -39,11 +39,33 @@ extension ChordRecognizer {
         // string has to still be ringing in the latest readings.
         let latest = frames.suffix(3)
         func ringing(_ n: Int) -> Bool { latest.filter { f in f.notes.contains { $0.midi == n && $0.strength >= 0.1 } }.count >= min(2, latest.count) }
-        let candidates = countedStrings(frames, tones: tones).filter(ringing).compactMap { n in onsets.started[n].map { (n, $0) } }
+        let candidates = (countedStrings(frames, tones: tones) + loudOvertoneStrings(frames, tones: tones))
+            .filter(ringing).compactMap { n in onsets.started[n].map { (n, $0) } }
             .filter { $0.1 >= since }
             .sorted { $0.1 > $1.1 }
         return candidates.map(\.0)
     }
+
+    /// Chord tones an octave or a twelfth above a lower note that `strings` drops as its
+    /// harmonic, but that ring too loud for one: at least `loudOvertone` of that note's
+    /// strength (D♭ x-4-6-6-6-4's G♯4 over the C♯3). `struck` still needs them to start in
+    /// this strum, so a note left ringing from before on the new bass's harmonic never counts.
+    static func loudOvertoneStrings(_ frames: [PolyphonicFrame], tones: Set<PitchClass>, highest: Int = 76) -> [Int] {
+        guard !frames.isEmpty else { return [] }
+        let pooled = ChordFollower.pooled(frames)
+        let strength = Dictionary(pooled.notes.map { ($0.midi, $0.strength) }, uniquingKeysWith: max)
+        let clear = pooled.notes.filter { $0.strength >= 0.15 }.map(\.midi)
+        let kept = Set(strings(pooled))
+        return clear.filter { n in
+            n <= highest && !kept.contains(n) && tones.contains(PitchClass(n))
+                && clear.contains { m in m < n && [12, 19].contains(n - m) }
+                && clear.filter { m in m < n && [12, 19].contains(n - m) }.allSatisfy { m in (strength[n] ?? 0) >= loudOvertone * (strength[m] ?? 1) }
+                // Not also a higher harmonic of something lower still: that one is an overtone.
+                && !clear.contains { m in m < n && ![12, 19].contains(n - m) && [24, 28, 31, 34, 36].contains(n - m) }
+        }
+    }
+    /// How loud, against its lower note, an octave or twelfth must ring to be a string.
+    public static let loudOvertone: Float = 0.6
 
     /// How long before the level jump a strum's first string may have started (the low strings
     /// of a gentle strum ring before the level has doubled).
