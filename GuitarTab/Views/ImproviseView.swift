@@ -911,10 +911,23 @@ private struct RecordTestButton: View {
                 .padding(.horizontal, 8)
         }
         .buttonStyle(CardActionStyle())
-        .disabled(audio.status != .running)
+        .disabled(audio.status != .running || (audio.recordingProgress != nil && !audio.isRecording))
         .fixedSize()
         .help(audio.isRecording ? "Stop and save the test recording to Downloads"
-              : "Testing: record your playing and what Improvise heard, to Downloads (up to 5 minutes)")
+              : "Testing: record your playing and what Improvise heard, to Downloads (up to 10 minutes)")
+        .overlay(alignment: .bottom) {
+            // Saved, or not: shown under the button.
+            Group {
+                switch audio.lastRecording {
+                case .success?: Text("Saved to Downloads").foregroundStyle(Theme.fifth)
+                case .failure?: Text("Couldn't save").foregroundStyle(.red)
+                case nil: EmptyView()
+                }
+            }
+            .font(.system(size: 10, weight: .semibold))
+            .fixedSize()
+            .offset(y: 15)
+        }
     }
 }
 

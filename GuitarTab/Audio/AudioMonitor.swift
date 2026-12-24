@@ -282,7 +282,7 @@ final class AudioMonitor {
     }
 
     /// Records the raw input plus the detector readings to Downloads, until `stopRecording()`
-    /// or a 5-minute safety cap.
+    /// or a 10-minute safety cap.
     func recordDiagnostic() {
         guard status == .running, let worker, let format, let device = activeDevice else { return }
         let info = """
@@ -309,7 +309,8 @@ final class AudioMonitor {
         engine.recording.store(1)
     }
 
-    private static let recordSeconds = 300.0
+    /// Up to 10 minutes: long enough for 50 chords in Improvise.
+    private static let recordSeconds = 600.0
     @ObservationIgnored private var recordSamples: [Float] = []
     @ObservationIgnored private var stopRequested = false
     /// Seconds recorded so far.
