@@ -357,9 +357,9 @@ final class ImproviseSession {
             // The lowest note must be one of the idea's own tones, so Am7 (A C E G) isn't
             // taken as C plus a 6th, nor Em7 as G.
             let needed = whole && !extra.isEmpty ? o.chord.pitchClasses : o.chord.requiredPitchClasses
-            // In the bass, a root-position idea takes its root, 3rd or 5th: G under A C (G A C
-            // D) is no Am7, that would be Am7/G, an inversion of its own.
-            let rootish = o.chord.bass != nil || [0, 3, 4, 7].contains(bass.semitones(above: o.chord.root.pitchClass))
+            // In the bass, a root-position idea takes its root, 3rd or 5th (♭5 and ♯5 too): G
+            // under A C (G A C D) is no Am7, that would be Am7/G, an inversion of its own.
+            let rootish = o.chord.bass != nil || [0, 3, 4, 6, 7, 8].contains(bass.semitones(above: o.chord.root.pitchClass))
             return needed.isSubset(of: pcs) && colorOnly && rootish
                 && o.chord.pitchClasses.contains(bass)
                 && (o.chord.bass == nil || o.chord.bassPitch == bass)
