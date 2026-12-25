@@ -352,7 +352,7 @@ final class ImproviseSession {
                 twelfthOnly: Bool = false) -> ChordSuggestion? {
         // A slash-chord idea (an inversion) counts only when the bass was clearly the lowest note.
         let options = bassClear ? self.options : self.options.filter { $0.chord.bass == nil }
-        if twelfthOnly { return twelfthOption(options, notes: notes) }
+        if twelfthOnly { return twelfthOption(options, notes: notes, strict: true) }
         let nameBehind = notesFirst && !Set(notes.map { PitchClass($0) }).isSubset(of: heard.pitchClasses)
         if !nameBehind, let exact = options.first(where: { $0.chord.sameSound(as: heard) }) { return exact }
         // An open string heard only as its 3rd partial: open D3 a whole tone over C3 can't be
@@ -387,6 +387,13 @@ final class ImproviseSession {
         return byNotes.max(by: { fit($0) < fit($1) })
     }
 
+    private func twelfthOption(_ options: [ChordSuggestion], notes: [Int], strict: Bool = false) -> ChordSuggestion? {
+        Self.openStringAsTwelfth(options, notes: notes, openNotes: openNotes, sustained: sustainedNotes, strict: strict, plays: { o, note in
+            guard let v = self.voicing(for: o.chord) else { return false }
+            return v.frets.indices.contains { $0 < self.openNotes.count && v.frets[$0] == 0 && self.openNotes[$0] == note }
+        })
+    }
+
     /// The idea an open string completes when it was heard only as its 12th (see `option`):
     /// the open string is the idea's tone but not heard, its 12th is heard and is no tone of
     /// the idea nor another note's harmonic, and swapping one for the other gives exactly the
@@ -394,24 +401,21 @@ final class ImproviseSession {
     /// The 12th may also be a faint note the detector held for several readings in a row
     /// (`sustained`), short of `notes`; then only an idea whose shape plays that open string
     /// (`plays`) counts.
-    private func twelfthOption(_ options: [ChordSuggestion], notes: [Int]) -> ChordSuggestion? {
-        Self.openStringAsTwelfth(options, notes: notes, openNotes: openNotes, sustained: sustainedNotes, plays: { o, note in
-            guard let v = self.voicing(for: o.chord) else { return false }
-            return v.frets.indices.contains { $0 < self.openNotes.count && v.frets[$0] == 0 && self.openNotes[$0] == note }
-        })
-    }
-
+    /// `strict` holds a 12th in `notes` to the faint one's limits too.
     static func openStringAsTwelfth(_ options: [ChordSuggestion], notes: [Int], openNotes: [Int],
-                                    sustained: Set<Int> = [], plays: (ChordSuggestion, Int) -> Bool = { _, _ in false }) -> ChordSuggestion? {
+                                    sustained: Set<Int> = [], strict: Bool = false,
+                                    plays: (ChordSuggestion, Int) -> Bool = { _, _ in false }) -> ChordSuggestion? {
         let heard = Set(notes)
         for open in openNotes where !heard.contains(open) && (heard.contains(open + 19) || sustained.contains(open + 19)) {
             let twelfth = open + 19
             let onlySustained = !heard.contains(twelfth)
-            // From a held faint 12th alone, only a power chord over its 5th grows this way (G C,
-            // C5/G, to Gsus4 with the open D): a C5 isn't made Csus2, nor a G5 Gsus2.
-            if onlySustained {
-                let pcs = Set(heard.map { PitchClass($0) })
-                guard let low = heard.min(), pcs.count == 2, pcs.contains(PitchClass(low) + 5) else { continue }
+            // From a faint 12th, or when asked again late in a strum, only a power chord over
+            // its 5th grows this way, and only into the sus4 on that bass (G C, C5/G, to Gsus4
+            // with the open D): a C5 isn't made Csus2, nor a C♯5 with a stray B C♯m/E.
+            let narrow = onlySustained || strict
+            if narrow {
+                let rest = heard.subtracting([twelfth]), pcs = Set(rest.map { PitchClass($0) })
+                guard let low = rest.min(), pcs.count == 2, pcs.contains(PitchClass(low) + 5) else { continue }
             }
             guard !heard.contains(where: { m in m < twelfth && [12, 19, 24, 28, 31].contains(twelfth - m) }) else { continue }
             let fixed = heard.subtracting([twelfth]).union([open])
@@ -420,7 +424,7 @@ final class ImproviseSession {
             if let o = options.first(where: { o in
                 o.chord.pitchClasses == pcs && !o.chord.pitchClasses.contains(PitchClass(twelfth))
                     && o.chord.bassPitch == PitchClass(low)
-                    && (!onlySustained || plays(o, open))
+                    && (!narrow || (o.chord.type.id == "sus4" && o.chord.bass == nil && plays(o, open)))
             }) { return o }
         }
         return nil
