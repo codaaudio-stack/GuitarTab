@@ -365,7 +365,10 @@ private struct BlockEditor: View {
 private struct IRSlotsView: View {
     @Environment(ToneLibrary.self) private var library
     @Environment(IRLibrary.self) private var impulses
-    @State private var importingSlot: Int?
+    @State private var showingImporter = false
+    /// The slot the file goes in. Kept apart from `showingImporter`, because SwiftUI sets that to
+    /// false before it hands over the picked file.
+    @State private var importSlot = 0
     @State private var errorMessage: String?
 
     var body: some View {
@@ -377,10 +380,8 @@ private struct IRSlotsView: View {
                     .foregroundStyle(Theme.second)
             }
         }
-        .fileImporter(isPresented: Binding(get: { importingSlot != nil }, set: { if !$0 { importingSlot = nil } }),
-                      allowedContentTypes: [.wav, .aiff, .audio]) { result in
-            guard let slot = importingSlot else { return }
-            importingSlot = nil
+        .fileImporter(isPresented: $showingImporter, allowedContentTypes: [.wav, .aiff, .audio]) { result in
+            let slot = importSlot
             switch result {
             case let .success(url):
                 Task {
@@ -420,7 +421,10 @@ private struct IRSlotsView: View {
             }
             Spacer(minLength: 8)
             Menu {
-                Button("Load IR file…") { importingSlot = slot }
+                Button("Load IR file…") {
+                    importSlot = slot
+                    showingImporter = true
+                }
                 if !impulses.items.isEmpty {
                     Section("Your IRs") {
                         ForEach(impulses.items) { ir in
