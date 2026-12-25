@@ -106,7 +106,7 @@ struct ScaleView: View {
                 Text("Frets \(session.walker.range.lowerBound)–\(session.walker.range.upperBound)")
                     .font(.system(size: 15, weight: .bold).monospacedDigit())
                     .foregroundStyle(Theme.textPrimary)
-                Text("Drag the ends of the blue bar to resize it, or the middle to slide it.")
+                Text("Drag the blue bar to slide it, or its ends to resize it.")
                     .font(.system(size: 12))
                     .foregroundStyle(Theme.textSecondary)
                     .lineLimit(1)
