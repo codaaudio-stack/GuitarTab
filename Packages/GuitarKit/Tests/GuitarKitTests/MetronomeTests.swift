@@ -60,8 +60,10 @@ final class MetronomeTests: XCTestCase {
         XCTAssertTrue(render(v, seconds: 1).allSatisfy { $0 == 0 })
         v.tempo = 9999
         XCTAssertEqual(v.tempo, 250)
-        v.reset()
-        XCTAssertEqual(v.currentBeat, -1)
+        v.beats = 3
+        let other = MetronomeVoice(sampleRate: 44100, settingsOf: v)
+        XCTAssertEqual([other.tempo, Double(other.beats), Double(other.subdivision), other.volume], [250, 3, 4, 0])
+        XCTAssertEqual(other.currentBeat, -1)
     }
 
     func testTapTempo() {

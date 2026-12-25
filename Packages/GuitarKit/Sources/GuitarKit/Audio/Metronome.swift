@@ -39,6 +39,15 @@ public final class MetronomeVoice: @unchecked Sendable {
         }
     }
 
+    /// A fresh one, at the top of the bar, set like another.
+    public convenience init(sampleRate: Double, settingsOf other: MetronomeVoice) {
+        self.init(sampleRate: sampleRate)
+        milliBPM.store(other.milliBPM.load())
+        beatsPerBar.store(other.beatsPerBar.load())
+        clicksPerBeat.store(other.clicksPerBeat.load())
+        gain.store(other.gain.load())
+    }
+
     deinit { clicks.deallocate() }
 
     public var tempo: Double {
@@ -62,12 +71,6 @@ public final class MetronomeVoice: @unchecked Sendable {
     }
     /// The beat sounding now, from 0; -1 before the first.
     public var currentBeat: Int { shownBeat.load() }
-
-    /// Back to the top of the bar. Only while nothing is rendering.
-    public func reset() {
-        phase = 1; beat = -1; sub = 0; position = clickLength
-        shownBeat.store(-1)
-    }
 
     /// Fills the buffer with the next stretch of clicks. Real-time safe.
     public func render(into out: UnsafeMutablePointer<Float>, count: Int) {

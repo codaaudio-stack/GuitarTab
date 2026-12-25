@@ -11,7 +11,9 @@ final class ScalePlayer {
     /// Renders and starts the run. Returns once it is sounding.
     func play(_ midiNotes: [Int], spacing: Double, a4: Double, device: AudioDeviceID?, route: (first: Int, stereo: Bool)) async throws {
         stop()
-        let rate = 48000.0
+        let engine = AVAudioEngine(), node = AVAudioPlayerNode()
+        engine.selectOutput(device)
+        let rate = engine.outputRate
         let samples = await Task.detached(priority: .userInitiated) {
             var synth = GuitarSynth(sampleRate: rate)
             synth.a4 = a4
@@ -32,8 +34,6 @@ final class ScalePlayer {
         }.value
         try Task.checkCancellation()
 
-        let engine = AVAudioEngine(), node = AVAudioPlayerNode()
-        engine.selectOutput(device)
         guard let format = AVAudioFormat(standardFormatWithSampleRate: rate, channels: 1),
               let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(samples.count)),
               let data = buffer.floatChannelData else { return }

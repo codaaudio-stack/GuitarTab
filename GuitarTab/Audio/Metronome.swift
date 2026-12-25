@@ -11,15 +11,15 @@ final class Metronome {
     private(set) var running = false
     /// Why it couldn't start, if it couldn't.
     private(set) var problem: String?
-    @ObservationIgnored let voice = MetronomeVoice(sampleRate: 48000)
+    @ObservationIgnored private(set) var voice = MetronomeVoice(sampleRate: 48000)
     @ObservationIgnored private var engine: AVAudioEngine?
     @ObservationIgnored private var observer: NSObjectProtocol?
 
     func start(device: AudioDeviceID?, route: (first: Int, stereo: Bool)) {
         stop()
-        voice.reset()
         let engine = AVAudioEngine()
         engine.selectOutput(device)
+        voice = MetronomeVoice(sampleRate: engine.outputRate, settingsOf: voice)
         guard let format = AVAudioFormat(standardFormatWithSampleRate: voice.sampleRate, channels: 1) else { return }
         let source = AVAudioSourceNode(format: format) { [voice] _, _, frames, list in
             for buffer in UnsafeMutableAudioBufferListPointer(list) {
@@ -65,6 +65,13 @@ extension AVAudioEngine {
         guard var id = device, let unit = outputNode.audioUnit else { return }
         AudioUnitSetProperty(unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0,
                              &id, UInt32(MemoryLayout<AudioDeviceID>.size))
+    }
+
+    /// The device's own rate. Sound made at any other is converted, and with small buffers the
+    /// conversion runs fast (0.5% at 44.1 kHz): enough to pull a beat off and a note sharp.
+    var outputRate: Double {
+        let rate = outputNode.outputFormat(forBus: 0).sampleRate
+        return rate > 0 ? rate : 48000
     }
 
     /// Sends the sound to the chosen channels, when they aren't the first pair.
