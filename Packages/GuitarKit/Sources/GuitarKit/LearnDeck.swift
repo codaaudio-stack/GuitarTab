@@ -145,7 +145,13 @@ public final class ChordTargetTracker: @unchecked Sendable {
     private var armed = false
     /// The last few frames: a chord needs two strings or more heard over them.
     private var recentFrames: [PolyphonicFrame] = []
-    private var onsets = NoteOnsets()
+    private var onsets: NoteOnsets = {
+        var o = NoteOnsets()
+        // Strummed again while its strings still ring, a note rises far less than from silence.
+        // The target is known here, so a smaller rise than chord naming needs is enough.
+        o.rise = 1.3
+        return o
+    }()
     /// When the latest strum began: the level jumped well above its low point since the last one.
     private var strumAt = -Double.infinity
     private var lowSinceStrum: Float = .infinity

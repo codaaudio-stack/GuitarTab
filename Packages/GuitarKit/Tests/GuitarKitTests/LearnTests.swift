@@ -109,6 +109,35 @@ final class LearnTests: XCTestCase {
         XCTAssertLessThan(acceptedAt ?? 9, 2.5)
     }
 
+    /// The same open chord strummed over and over, each strum while the last still rings, with
+    /// the checker listening afresh before each one, as the Chords page does.
+    func testRestrummedOpenChordsAreAccepted() {
+        let sr = 48000.0, gap = 0.5
+        for (root, shape) in [(4, "0-2-2-0-0-0"), (2, "x-x-0-2-3-1"), (9, "x-0-2-2-1-0")] {
+            let chord = Chord(root: PitchClass(root), type: .named("m")), midis = parseShape(shape)
+            var hits = 0
+            for pick in [0.13, 0.2] {
+                var synth = GuitarSynth(sampleRate: sr)
+                synth.pickPosition = pick
+                let times = (0..<5).map { 0.6 + Double($0) * gap }
+                let audio = synth.render(times.flatMap { GuitarSynth.strum(midiNotes: midis, at: $0) }, duration: 0.6 + 5 * gap)
+                let analyzer = AudioAnalyzer(sampleRate: sr, lowestNote: 40)
+                analyzer.pitchEnabled = false
+                let frames = analyzer.process(audio).compactMap { e -> (PolyphonicFrame, Double)? in
+                    if case let .chord(f, t) = e { return (f, t) } else { return nil }
+                }
+                for start in times {
+                    let tracker = ChordTargetTracker()
+                    tracker.setTarget(chord, shape: midis, lowestNote: 40)
+                    for (f, t) in frames where t > start - 0.35 && t < start + gap - 0.05 { tracker.process(f, time: t) }
+                    if tracker.read().matched { hits += 1 }
+                }
+            }
+            print("RESTRUM \(chord.symbol): \(hits)/10")
+            XCTAssertGreaterThanOrEqual(hits, 9, "\(chord.symbol) \(shape)")
+        }
+    }
+
     func testShapeAwareCheckForgivesOvertonesNotWrongChords() {
         // Gmaj9 in 3 0 0 0 0 2: the open A string's overtones (E4, C#6) must not count against it.
         let shape = parseShape("3-0-0-0-0-2")
