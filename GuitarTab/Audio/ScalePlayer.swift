@@ -33,10 +33,7 @@ final class ScalePlayer {
         try Task.checkCancellation()
 
         let engine = AVAudioEngine(), node = AVAudioPlayerNode()
-        if var id = device, let unit = engine.outputNode.audioUnit {
-            AudioUnitSetProperty(unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0,
-                                 &id, UInt32(MemoryLayout<AudioDeviceID>.size))
-        }
+        engine.selectOutput(device)
         guard let format = AVAudioFormat(standardFormatWithSampleRate: rate, channels: 1),
               let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(samples.count)),
               let data = buffer.floatChannelData else { return }
@@ -44,13 +41,7 @@ final class ScalePlayer {
         for i in samples.indices { data[0][i] = samples[i] }
         engine.attach(node)
         engine.connect(node, to: engine.mainMixerNode, format: format)
-        let channels = Int(engine.outputNode.outputFormat(forBus: 0).channelCount)
-        if route.first > 0, route.first < channels {
-            var map = [NSNumber](repeating: -1, count: channels)
-            map[route.first] = 0
-            if route.stereo, route.first + 1 < channels { map[route.first + 1] = 1 }
-            engine.outputNode.auAudioUnit.channelMap = map
-        }
+        engine.mapOutput(route)
         try engine.start()
         node.play()
         node.scheduleBuffer(buffer, completionHandler: nil)

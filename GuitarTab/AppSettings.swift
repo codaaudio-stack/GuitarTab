@@ -61,6 +61,11 @@ final class AppSettings {
     /// Show every place each note can be played, not just the one path in the tab.
     var scaleShowsAll: Bool { didSet { defaults.set(scaleShowsAll, forKey: Keys.scaleShowsAll) } }
     var scaleFavorites: [String] { didSet { defaults.set(scaleFavorites, forKey: Keys.scaleFavorites) } }
+    /// Scale mode's metronome: beats per minute, beats in a bar, clicks in a beat, loudness 0…1.
+    var metronomeTempo: Int { didSet { defaults.set(metronomeTempo, forKey: Keys.metronomeTempo) } }
+    var metronomeBeats: Int { didSet { defaults.set(metronomeBeats, forKey: Keys.metronomeBeats) } }
+    var metronomeSubdivision: Int { didSet { defaults.set(metronomeSubdivision, forKey: Keys.metronomeSubdivision) } }
+    var metronomeVolume: Double { didSet { defaults.set(metronomeVolume, forKey: Keys.metronomeVolume) } }
 
     var tuning: Tuning { Tuning.preset(id: tuningID) ?? .standard }
 
@@ -94,6 +99,10 @@ final class AppSettings {
         scaleShowsIntervals = defaults.bool(forKey: Keys.scaleShowsIntervals)
         scaleShowsAll = defaults.bool(forKey: Keys.scaleShowsAll)
         scaleFavorites = defaults.stringArray(forKey: Keys.scaleFavorites) ?? []
+        metronomeTempo = defaults.object(forKey: Keys.metronomeTempo) as? Int ?? 80
+        metronomeBeats = defaults.object(forKey: Keys.metronomeBeats) as? Int ?? 4
+        metronomeSubdivision = defaults.object(forKey: Keys.metronomeSubdivision) as? Int ?? 1
+        metronomeVolume = defaults.object(forKey: Keys.metronomeVolume) as? Double ?? 0.6
     }
 
     private enum Keys {
@@ -123,5 +132,9 @@ final class AppSettings {
         static let scaleShowsIntervals = "scaleShowsIntervals"
         static let scaleShowsAll = "scaleShowsAll"
         static let scaleFavorites = "scaleFavorites"
+        static let metronomeTempo = "metronomeTempo"
+        static let metronomeBeats = "metronomeBeats"
+        static let metronomeSubdivision = "metronomeSubdivision"
+        static let metronomeVolume = "metronomeVolume"
     }
 }

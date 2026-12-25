@@ -22,13 +22,18 @@ struct ScaleView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Scales")
-                    .font(.system(size: 30, weight: .bold))
-                    .foregroundStyle(Theme.textPrimary)
-                Text("Play every note in the range, in any order. Each one lights up when it hears it.")
-                    .font(.system(size: 13))
-                    .foregroundStyle(Theme.textSecondary)
+            HStack(alignment: .bottom, spacing: 18) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Scales")
+                        .font(.system(size: 30, weight: .bold))
+                        .foregroundStyle(Theme.textPrimary)
+                    Text("Play every note in the range, in any order. Each one lights up when it hears it.")
+                        .font(.system(size: 13))
+                        .foregroundStyle(Theme.textSecondary)
+                        .lineLimit(2)
+                }
+                Spacer(minLength: 0)
+                MetronomeBar(metronome: session.metronome, shortcuts: !session.choosing)
             }
             .padding(.top, 8)
 
@@ -67,6 +72,7 @@ struct ScaleView: View {
             session.demoTask?.cancel()
             session.choosing = false
             session.stopHearing()
+            session.metronome.stop()
             session.celebrating = false
             session.targetGeneration = audio.setScaleTarget(pitches: [], scale: [])
             audio.release()
@@ -187,6 +193,8 @@ struct ScaleView: View {
     private func hear() {
         if session.hearingTask != nil { listen(); return }
         listen()
+        // The playback has its own pace; a beat under it would only clash.
+        session.metronome.stop()
         session.targetGeneration = audio.setScaleTarget(pitches: [], scale: [])
         let tuning = settings.tuning
         let notes = session.path.map { tuning.midiNote(string: $0.string, fret: $0.fret) }
@@ -257,6 +265,7 @@ final class ScaleSession {
     var hearingTask: Task<Void, Never>?
     var playbackError: String?
     @ObservationIgnored let player = ScalePlayer()
+    @ObservationIgnored let metronome = Metronome()
     @ObservationIgnored var demoTask: Task<Void, Never>?
     @ObservationIgnored private var restored = false
 
@@ -607,6 +616,147 @@ private struct ScaleControls: View {
         }
         .padding(16)
         .glassPanel(cornerRadius: 22)
+    }
+}
+
+// MARK: Metronome
+
+/// Start and stop, the tempo, tapping it in, and what the bar sounds like. The lights follow
+/// the beat, the first one brighter.
+private struct MetronomeBar: View {
+    @Environment(AppSettings.self) private var settings
+    @Environment(AudioMonitor.self) private var audio
+    let metronome: Metronome
+    /// Off while the scale list is open: its search field needs the keys.
+    let shortcuts: Bool
+    @State private var taps = TapTempo()
+
+    private var output: String {
+        let route = audio.outputRoute
+        return "\(audio.preferredOutput()?.id ?? 0)|\(route.first)|\(route.stereo)"
+    }
+
+    var body: some View {
+        @Bindable var settings = settings
+        VStack(spacing: 7) {
+            HStack(spacing: 8) {
+                Button { metronome.running ? metronome.stop() : start() } label: {
+                    Image(systemName: metronome.running ? "stop.fill" : "metronome")
+                        .font(.system(size: 14, weight: .semibold))
+                        .frame(width: 40, height: 30)
+                }
+                .buttonStyle(CardActionStyle(on: metronome.running))
+                .keyboardShortcut(shortcuts ? KeyboardShortcut(.space, modifiers: []) : nil)
+                .help("Start or stop the metronome (space)")
+                .accessibilityLabel(metronome.running ? "Stop the metronome" : "Start the metronome")
+                nudge(-1, symbol: "minus", key: .downArrow)
+                VStack(spacing: -1) {
+                    Text("\(settings.metronomeTempo)")
+                        .font(.system(size: 19, weight: .bold).monospacedDigit())
+                        .foregroundStyle(Theme.textPrimary)
+                    Text("BPM")
+                        .font(.system(size: 8.5, weight: .bold))
+                        .foregroundStyle(Theme.textTertiary)
+                }
+                .frame(width: 40)
+                nudge(1, symbol: "plus", key: .upArrow)
+                Slider(value: Binding(get: { Double(settings.metronomeTempo) },
+                                      set: { settings.metronomeTempo = Int($0.rounded()) }),
+                       in: Double(MetronomeVoice.tempoRange.lowerBound)...Double(MetronomeVoice.tempoRange.upperBound))
+                    .controlSize(.small)
+                    .frame(width: 96)
+                    .accessibilityLabel("Tempo")
+                Button {
+                    if let tempo = taps.tap(at: ProcessInfo.processInfo.systemUptime) { settings.metronomeTempo = tempo }
+                } label: {
+                    Text("Tap").font(.system(size: 12, weight: .semibold)).frame(width: 40, height: 30)
+                }
+                .buttonStyle(CardActionStyle())
+                .help("Tap a few times in time to set the tempo")
+                Menu {
+                    Picker("Beats in a bar", selection: $settings.metronomeBeats) {
+                        ForEach(Array(MetronomeVoice.beatRange), id: \.self) { n in
+                            Text(n == 1 ? "1 beat, no accent" : "\(n) beats").tag(n)
+                        }
+                    }
+                    Picker("Clicks in a beat", selection: $settings.metronomeSubdivision) {
+                        Text("Quarter notes").tag(1)
+                        Text("Eighth notes").tag(2)
+                        Text("Triplets").tag(3)
+                        Text("Sixteenth notes").tag(4)
+                    }
+                } label: {
+                    Text(settings.metronomeBeats == 1 ? "1 beat" : "\(settings.metronomeBeats) beats")
+                        .font(.system(size: 12, weight: .semibold))
+                }
+                .pickerStyle(.inline)
+                .frame(width: 82)
+                .help("Beats in a bar, and clicks in each beat")
+                Image(systemName: "speaker.wave.1")
+                    .font(.system(size: 11))
+                    .foregroundStyle(Theme.textTertiary)
+                Slider(value: $settings.metronomeVolume, in: 0.05...1)
+                    .controlSize(.mini)
+                    .frame(width: 56)
+                    .help("How loud the click is")
+                    .accessibilityLabel("Metronome volume")
+            }
+            if let problem = metronome.problem {
+                Text("Couldn't play it: \(problem)")
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(Theme.second)
+                    .lineLimit(1)
+                    .frame(height: 6)
+            } else {
+                lights
+            }
+        }
+        .fixedSize()
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .glassPanel(cornerRadius: 16)
+        .onChange(of: [settings.metronomeTempo, settings.metronomeBeats, settings.metronomeSubdivision], initial: true) { _, _ in apply() }
+        .onChange(of: settings.metronomeVolume, initial: true) { _, _ in apply() }
+        .onChange(of: output) { _, _ in if metronome.running { start() } }
+    }
+
+    private func start() {
+        metronome.start(device: audio.preferredOutput()?.id, route: audio.outputRoute)
+    }
+
+    private func apply() {
+        metronome.voice.tempo = Double(settings.metronomeTempo)
+        metronome.voice.beats = settings.metronomeBeats
+        metronome.voice.subdivision = settings.metronomeSubdivision
+        metronome.voice.volume = settings.metronomeVolume
+    }
+
+    private func nudge(_ by: Int, symbol: String, key: KeyEquivalent) -> some View {
+        Button {
+            let range = MetronomeVoice.tempoRange
+            settings.metronomeTempo = min(max(settings.metronomeTempo + by, range.lowerBound), range.upperBound)
+        } label: {
+            Image(systemName: symbol).font(.system(size: 11, weight: .bold)).frame(width: 26, height: 30)
+        }
+        .buttonStyle(CardActionStyle())
+        .buttonRepeatBehavior(.enabled)
+        .keyboardShortcut(shortcuts ? KeyboardShortcut(key, modifiers: []) : nil)
+        .help(by > 0 ? "Faster (↑). Hold to keep going." : "Slower (↓). Hold to keep going.")
+        .accessibilityLabel(by > 0 ? "Faster" : "Slower")
+    }
+
+    private var lights: some View {
+        TimelineView(.animation(minimumInterval: 1 / 60, paused: !metronome.running)) { _ in
+            let now = metronome.running ? metronome.voice.currentBeat : -1
+            HStack(spacing: 5) {
+                ForEach(0..<settings.metronomeBeats, id: \.self) { i in
+                    Capsule()
+                        .fill(i == now ? (i == 0 ? Theme.fifth : Theme.accent) : Theme.panelStroke)
+                        .frame(width: 26, height: 6)
+                }
+            }
+        }
+        .accessibilityHidden(true)
     }
 }
 
