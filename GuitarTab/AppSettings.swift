@@ -61,6 +61,8 @@ final class AppSettings {
     /// Show every place each note can be played, not just the one path in the tab.
     var scaleShowsAll: Bool { didSet { defaults.set(scaleShowsAll, forKey: Keys.scaleShowsAll) } }
     var scaleFavorites: [String] { didSet { defaults.set(scaleFavorites, forKey: Keys.scaleFavorites) } }
+    /// Times through the range before it's done: 1 is low to high, 2 there and back, 4 twice.
+    var scaleRuns: Int { didSet { defaults.set(scaleRuns, forKey: Keys.scaleRuns) } }
     /// Scale mode's metronome: beats per minute, beats in a bar, clicks in a beat, loudness 0…1.
     var metronomeTempo: Int { didSet { defaults.set(metronomeTempo, forKey: Keys.metronomeTempo) } }
     var metronomeBeats: Int { didSet { defaults.set(metronomeBeats, forKey: Keys.metronomeBeats) } }
@@ -99,6 +101,7 @@ final class AppSettings {
         scaleShowsIntervals = defaults.bool(forKey: Keys.scaleShowsIntervals)
         scaleShowsAll = defaults.bool(forKey: Keys.scaleShowsAll)
         scaleFavorites = defaults.stringArray(forKey: Keys.scaleFavorites) ?? []
+        scaleRuns = max(1, defaults.object(forKey: Keys.scaleRuns) as? Int ?? 4)
         metronomeTempo = defaults.object(forKey: Keys.metronomeTempo) as? Int ?? 80
         metronomeBeats = defaults.object(forKey: Keys.metronomeBeats) as? Int ?? 4
         metronomeSubdivision = defaults.object(forKey: Keys.metronomeSubdivision) as? Int ?? 1
@@ -132,6 +135,7 @@ final class AppSettings {
         static let scaleShowsIntervals = "scaleShowsIntervals"
         static let scaleShowsAll = "scaleShowsAll"
         static let scaleFavorites = "scaleFavorites"
+        static let scaleRuns = "scaleRuns"
         static let metronomeTempo = "metronomeTempo"
         static let metronomeBeats = "metronomeBeats"
         static let metronomeSubdivision = "metronomeSubdivision"

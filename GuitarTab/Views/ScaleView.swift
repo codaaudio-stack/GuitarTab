@@ -17,7 +17,7 @@ struct ScaleView: View {
 
     /// Everything that changes which notes to play.
     private var targetKey: String {
-        "\(scale.id)|\(session.walker.range)|\(settings.tuningID)"
+        "\(scale.id)|\(session.walker.range)|\(settings.tuningID)|\(settings.scaleRuns)"
     }
 
     var body: some View {
@@ -27,7 +27,8 @@ struct ScaleView: View {
                     Text("Scales")
                         .font(.system(size: 30, weight: .bold))
                         .foregroundStyle(Theme.textPrimary)
-                    Text("Play every note in the range, in any order. Each one lights up when it hears it.")
+                    Text(settings.scaleRuns == 1 ? "Play every note in the range, in any order. Each one lights up when it hears it."
+                         : "Follow the tab from the low strings to the high ones and back. Each note lights up when it hears it.")
                         .font(.system(size: 13))
                         .foregroundStyle(Theme.textSecondary)
                         .lineLimit(2)
@@ -53,7 +54,8 @@ struct ScaleView: View {
                 }
                 .frame(height: 224)
                 fretboard
-                ScaleTabStrip(path: session.path, tuning: settings.tuning, state: audio.scaleState, hearing: session.hearing)
+                ScaleTabStrip(runs: Scale.runs(of: session.path, count: settings.scaleRuns), tuning: settings.tuning,
+                              state: audio.scaleState, hearing: session.hearingIndex)
                     .padding(.horizontal, 18)
                     .padding(.vertical, 12)
                     .glassPanel(cornerRadius: 22)
@@ -109,6 +111,14 @@ struct ScaleView: View {
                     .foregroundStyle(Theme.textSecondary)
                     .lineLimit(1)
                 Spacer()
+                Picker("Times through", selection: Bindable(settings).scaleRuns) {
+                    Text("Low to high").tag(1)
+                    Text("There and back").tag(2)
+                    Text("There and back twice").tag(4)
+                }
+                .pickerStyle(.menu)
+                .frame(width: 170)
+                .help("How many times the tab runs through the range before it's done")
                 Picker("Notes shown", selection: Bindable(settings).scaleShowsAll) {
                     Text("One path").tag(false)
                     Text("All positions").tag(true)
@@ -166,7 +176,7 @@ struct ScaleView: View {
         session.path = scale.path(in: session.walker.range, tuning: tuning)
         session.targetGeneration = audio.setScaleTarget(
             pitches: Set(session.path.map { tuning.midiNote(string: $0.string, fret: $0.fret) }),
-            scale: scale.pitchClasses)
+            scale: scale.pitchClasses, runs: settings.scaleRuns)
     }
 
     private func move(up: Bool) {
@@ -197,7 +207,9 @@ struct ScaleView: View {
         session.metronome.stop()
         session.targetGeneration = audio.setScaleTarget(pitches: [], scale: [])
         let tuning = settings.tuning
-        let notes = session.path.map { tuning.midiNote(string: $0.string, fret: $0.fret) }
+        // Twice is only the same again.
+        let notes = Scale.runs(of: session.path, count: min(settings.scaleRuns, 2)).joined()
+            .map { tuning.midiNote(string: $0.string, fret: $0.fret) }
         let device = audio.preferredOutput()?.id, route = audio.outputRoute, a4 = settings.a4Reference
         let spacing = 0.32
         session.playbackError = nil
@@ -207,9 +219,11 @@ struct ScaleView: View {
                 let clock = ContinuousClock(), start = clock.now
                 for (i, note) in notes.enumerated() {
                     session.hearing = note
+                    session.hearingIndex = i
                     try await clock.sleep(until: start + .seconds(spacing * Double(i + 1)))
                 }
                 session.hearing = nil
+                session.hearingIndex = nil
                 try await Task.sleep(for: .milliseconds(700))
             } catch is CancellationError {
                 return
@@ -231,8 +245,9 @@ struct ScaleView: View {
             audio.scaleTracker.process(note: nil, level: 0, time: time)
             while !Task.isCancelled, session.targetGeneration == audio.scaleState.generation || session.celebrating {
                 let tuning = settings.tuning
-                let next = session.path.map { tuning.midiNote(string: $0.string, fret: $0.fret) }
-                    .first { !audio.scaleState.played.contains($0) }
+                let state = audio.scaleState
+                let path = state.run % 2 == 0 ? session.path : session.path.reversed()
+                let next = path.map { tuning.midiNote(string: $0.string, fret: $0.fret) }.first { !state.played.contains($0) }
                 for _ in 0..<10 {
                     audio.scaleTracker.process(note: session.celebrating ? nil : next, level: 0.1, time: time)
                     time += 0.02
@@ -262,6 +277,8 @@ final class ScaleSession {
 
     /// The note being played back as sound.
     var hearing: Int?
+    /// Its place in the tab.
+    var hearingIndex: Int?
     var hearingTask: Task<Void, Never>?
     var playbackError: String?
     @ObservationIgnored let player = ScalePlayer()
@@ -304,6 +321,7 @@ final class ScaleSession {
         hearingTask?.cancel()
         hearingTask = nil
         hearing = nil
+        hearingIndex = nil
         player.stop()
     }
 }
@@ -513,7 +531,8 @@ private struct ScaleCard: View {
             HStack(spacing: 14) {
                 feedback
                 Spacer(minLength: 0)
-                Text("\(state.played.count) of \(session.path.count) notes")
+                Text((state.runs.count > 1 ? "\(state.run % 2 == 0 ? "Going up" : "Coming back"), run \(state.run + 1) of \(state.runs.count) · " : "")
+                     + "\(state.played.count) of \(session.path.count) notes")
                     .font(.system(size: 12.5, weight: .semibold).monospacedDigit())
                     .foregroundStyle(Theme.textSecondary)
                     .contentTransition(.numericText())
@@ -560,7 +579,7 @@ private struct ScaleCard: View {
                 .foregroundStyle(Theme.second)
                 .font(.system(size: 14, weight: .semibold))
         } else {
-            Label(state.played.isEmpty ? "Play any note to begin" : "Keep going, in any order", systemImage: "waveform")
+            Label(state.played.isEmpty ? "Play any note to begin" : (state.runs.count > 1 ? "Keep going" : "Keep going, in any order"), systemImage: "waveform")
                 .foregroundStyle(Theme.textSecondary)
                 .font(.system(size: 14, weight: .medium))
         }
@@ -690,7 +709,7 @@ private struct MetronomeBar: View {
                         .font(.system(size: 12, weight: .semibold))
                 }
                 .pickerStyle(.inline)
-                .frame(width: 82)
+                .frame(width: 94)
                 .help("Beats in a bar, and clicks in each beat")
                 Image(systemName: "speaker.wave.1")
                     .font(.system(size: 11))
@@ -751,7 +770,7 @@ private struct MetronomeBar: View {
             HStack(spacing: 5) {
                 ForEach(0..<settings.metronomeBeats, id: \.self) { i in
                     Capsule()
-                        .fill(i == now ? (i == 0 ? Theme.fifth : Theme.accent) : Theme.panelStroke)
+                        .fill(i == now ? (i == 0 ? Theme.fifth : Theme.accent) : Theme.textTertiary.opacity(0.4))
                         .frame(width: 26, height: 6)
                 }
             }
@@ -837,14 +856,47 @@ private struct FretRangeSelector: View {
 
 // MARK: Tab
 
-/// The range written as tab, lowest note to highest. Numbers light up as they are played.
+/// The range written as tab, there and back as often as asked. Numbers light up as they are
+/// played, and a bar marks each turn. When it would get too tight it shows fewer runs at a
+/// time and turns the page as you play.
 private struct ScaleTabStrip: View {
-    let path: [FretPosition]
+    let runs: [[FretPosition]]
     let tuning: Tuning
     let state: ScaleTracker.State
+    /// The note being played back, counted from the start of the tab.
     let hearing: Int?
 
     private let lineGap: CGFloat = 15
+    /// Narrowest column that keeps two-digit frets apart.
+    private let narrowest: CGFloat = 19
+
+    private struct Column: Identifiable {
+        let id: Int
+        let run: Int
+        let position: FretPosition
+        let turns: Bool
+    }
+
+    private var columns: [Column] {
+        var all: [Column] = []
+        for (r, run) in runs.enumerated() {
+            for (i, p) in run.enumerated() {
+                all.append(Column(id: all.count, run: r, position: p, turns: i == run.count - 1 && r < runs.count - 1))
+            }
+        }
+        return all
+    }
+
+    /// The runs that fit side by side and include the one being played.
+    private func shown(_ all: [Column], width: CGFloat) -> [Column] {
+        let now = hearing.flatMap { all.indices.contains($0) ? all[$0].run : nil } ?? state.run
+        for size in [runs.count, 2, 1] where size <= runs.count {
+            let page = now / size * size
+            let part = all.filter { $0.run >= page && $0.run < page + size }
+            if size == 1 || CGFloat(part.count) * narrowest <= width { return part }
+        }
+        return all
+    }
 
     var body: some View {
         let strings = tuning.stringCount
@@ -858,16 +910,22 @@ private struct ScaleTabStrip: View {
                 }
             }
             GeometryReader { geo in
-                let step = min(geo.size.width / CGFloat(max(path.count, 1)), 80)
+                let part = shown(columns, width: geo.size.width)
+                let step = min(geo.size.width / CGFloat(max(part.count, 1)), 80)
                 ZStack(alignment: .topLeading) {
                     ForEach(0..<strings, id: \.self) { line in
                         Rectangle().fill(Theme.textTertiary.opacity(0.5))
                             .frame(width: geo.size.width, height: 1)
                             .offset(y: lineGap * (CGFloat(line) + 0.5))
                     }
-                    ForEach(Array(path.enumerated()), id: \.offset) { i, p in
-                        number(p)
-                            .position(x: step * (CGFloat(i) + 0.5), y: lineGap * (CGFloat(strings - 1 - p.string) + 0.5))
+                    ForEach(Array(part.enumerated()), id: \.element.id) { i, column in
+                        if column.turns, i < part.count - 1 {
+                            Rectangle().fill(Theme.textTertiary)
+                                .frame(width: 1, height: lineGap * CGFloat(strings - 1))
+                                .offset(x: step * CGFloat(i + 1), y: lineGap * 0.5)
+                        }
+                        number(column)
+                            .position(x: step * (CGFloat(i) + 0.5), y: lineGap * (CGFloat(strings - 1 - column.position.string) + 0.5))
                     }
                 }
             }
@@ -875,13 +933,15 @@ private struct ScaleTabStrip: View {
         .frame(height: lineGap * CGFloat(strings))
     }
 
-    private func number(_ p: FretPosition) -> some View {
+    private func number(_ column: Column) -> some View {
+        let p = column.position
         let midi = tuning.midiNote(string: p.string, fret: p.fret)
-        let now = midi == (hearing ?? state.current), played = state.played.contains(midi)
+        let now = hearing.map { $0 == column.id } ?? (midi == state.current && column.run == state.currentRun)
+        let played = state.runs.indices.contains(column.run) && state.runs[column.run].contains(midi)
         return Text("\(p.fret)")
             .font(.system(size: 12.5, weight: now || played ? .bold : .semibold).monospacedDigit())
             .foregroundStyle(now ? Theme.onAccent : (played ? Theme.fifth : Theme.textPrimary))
-            .padding(.horizontal, 3)
+            .padding(.horizontal, 2)
             .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(now ? Theme.fifth : Theme.panel))
             .shadow(color: Theme.fifth.opacity(now ? 0.9 : 0), radius: now ? 8 : 0)
             .scaleEffect(now ? 1.25 : 1)

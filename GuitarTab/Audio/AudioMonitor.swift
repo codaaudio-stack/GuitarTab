@@ -395,10 +395,11 @@ final class AudioMonitor {
     /// Testing aid: with `--demo-scale` the Scales page plays itself, so the live input is ignored.
     static let demoScale = CommandLine.arguments.contains("--demo-scale")
 
-    /// Starts checking for these pitches in any order (empty stops). Returns the generation.
+    /// Starts checking for these pitches, there and back `runs` times over (empty stops).
+    /// Returns the generation.
     @discardableResult
-    func setScaleTarget(pitches: Set<Int>, scale: Set<PitchClass>) -> Int {
-        let generation = scaleTracker.setTarget(pitches: pitches, scale: scale)
+    func setScaleTarget(pitches: Set<Int>, scale: Set<PitchClass>, runs: Int = 1) -> Int {
+        let generation = scaleTracker.setTarget(pitches: pitches, scale: scale, runs: runs)
         scaleState = scaleTracker.read()
         return generation
     }

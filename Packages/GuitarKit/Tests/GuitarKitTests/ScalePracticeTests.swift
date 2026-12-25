@@ -115,6 +115,55 @@ final class ScaleTrackerTests: XCTestCase {
         XCTAssertEqual(t.read().mistakes, 0)
     }
 
+    /// Plays notes one after the other from a given time, 0.1 s each; returns when it ends.
+    @discardableResult
+    private func play(_ t: ScaleTracker, _ notes: [Int], from: Double) -> Double {
+        for (i, n) in notes.enumerated() { feed(t, n, from: from + Double(i) * 0.1, for: 0.1) }
+        return from + Double(notes.count) * 0.1
+    }
+
+    func testRunsWrittenThereAndBack() {
+        let path = scale.path(in: 5...8, tuning: .standard)
+        let runs = Scale.runs(of: path, count: 4)
+        XCTAssertEqual(runs.map(\.count), [12, 11, 11, 11])
+        XCTAssertEqual(runs[1], Array(path.dropLast().reversed()))
+        XCTAssertEqual(runs[3].last, path.first)
+        XCTAssertEqual(Scale.runs(of: path, count: 1), [path])
+    }
+
+    func testThereAndBackTwice() {
+        let t = ScaleTracker()
+        let up = pitches(5...8, scale).sorted(), down = Array(up.dropLast().reversed())
+        t.setTarget(pitches: Set(up), scale: scale.pitchClasses, runs: 4)
+        var time = play(t, up, from: 0)
+        XCTAssertEqual(t.read().run, 1)
+        XCTAssertEqual(t.read().played, [up.last!], "the turn is already played")
+        XCTAssertEqual(t.read().currentRun, 0, "the top note belongs to the way up")
+        time = play(t, down, from: time)
+        time = play(t, Array(up.dropFirst()), from: time)
+        XCTAssertEqual(t.read().run, 3)
+        time = play(t, Array(down.dropLast()), from: time)
+        XCTAssertFalse(t.read().complete)
+        play(t, [up[0]], from: time)
+        XCTAssertTrue(t.read().complete)
+    }
+
+    func testAMissedNoteIsStillOwedButTheRestCounts() {
+        let t = ScaleTracker()
+        let up = pitches(5...8, scale).sorted(), down = Array(up.dropLast().reversed())
+        t.setTarget(pitches: Set(up), scale: scale.pitchClasses, runs: 2)
+        // Going back over a few notes before the top doesn't count for the way down.
+        var time = play(t, Array(up[0..<4]) + [up[2], up[1]], from: 0)
+        XCTAssertEqual(t.read().runs[1], [up.last!])
+        time = play(t, up.filter { $0 != up[5] }, from: time)
+        XCTAssertEqual(t.read().run, 0)
+        time = play(t, down, from: time)
+        XCTAssertEqual(t.read().run, 1)
+        XCTAssertEqual(Set(up).subtracting(t.read().played), [up[5]], "played once, owed once")
+        play(t, [up[5]], from: time)
+        XCTAssertTrue(t.read().complete)
+    }
+
     func testWrongAndOutsideNotes() {
         let t = ScaleTracker()
         t.setTarget(pitches: pitches(5...8, scale), scale: scale.pitchClasses)
@@ -141,11 +190,13 @@ final class ScaleTrackerTests: XCTestCase {
 
     /// Whole runs through the real detectors: what the screen would show for a player.
     func testSynthesizedRuns() {
-        for (rate, spacing) in [(44100.0, 0.3), (48000.0, 0.15), (48000.0, 0.1)] {
+        // Coming back down is harder at speed: a low string still rings under the next, lower note.
+        for (rate, spacing, runs) in [(44100.0, 0.3, 2), (48000.0, 0.15, 2), (48000.0, 0.125, 2), (48000.0, 0.1, 1)] {
             for (id, frets) in [("minorPent", 5...8), ("major", 7...11), ("harmonicMinor", 0...4)] {
                 let scale = Scale(root: PitchClass(9), type: .named(id))
                 let target = pitches(frets, scale)
-                let run = target.sorted()
+                let up = target.sorted()
+                let run = runs == 1 ? up : up + up.dropLast().reversed()
                 let length = 0.2 + spacing * Double(run.count) + 0.3
                 var mix = [Float](repeating: 0, count: Int(length * rate))
                 var synth = GuitarSynth(sampleRate: rate)
@@ -162,14 +213,16 @@ final class ScaleTrackerTests: XCTestCase {
                 let analyzer = AudioAnalyzer(sampleRate: rate, lowestNote: 40)
                 var stabilizer = NoteStabilizer()
                 let tracker = ScaleTracker()
-                tracker.setTarget(pitches: target, scale: scale.pitchClasses)
+                tracker.setTarget(pitches: target, scale: scale.pitchClasses, runs: runs)
                 var early: [String] = []
                 for case let .pitch(reading, time) in analyzer.process(mix) {
-                    let before = tracker.read().played
+                    let before = tracker.read().runs
                     tracker.process(note: stabilizer.update(reading), level: reading?.level ?? 0, time: time)
                     // A note must not light up before it is picked.
-                    for n in tracker.read().played.subtracting(before) where time < 0.2 + spacing * Double(run.firstIndex(of: n)!) {
-                        early.append("\(n) at \(time)")
+                    for (r, notes) in tracker.read().runs.enumerated() {
+                        for n in notes.subtracting(before[r]) where time < 0.2 + spacing * Double((r == 0 ? run.firstIndex(of: n) : run.lastIndex(of: n))!) {
+                            early.append("\(n) at \(time)")
+                        }
                     }
                 }
                 let s = tracker.read()

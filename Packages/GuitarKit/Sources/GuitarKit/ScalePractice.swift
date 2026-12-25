@@ -66,6 +66,14 @@ public extension Scale {
         }
         return result.reversed()
     }
+
+    /// The path played there and back: low to high, high to low, and so on. The note where it
+    /// turns is played once, at the end of the run that reaches it.
+    static func runs(of path: [FretPosition], count: Int) -> [[FretPosition]] {
+        (0..<max(count, 1)).map { i in
+            i == 0 ? path : (i % 2 == 1 ? Array(path.dropLast().reversed()) : Array(path.dropFirst()))
+        }
+    }
 }
 
 /// Where Scale mode goes after a range is played through.
@@ -190,21 +198,33 @@ public struct RangeDrag: Sendable {
 /// The analysis thread feeds steady notes; the screen reads the latest state. Thread-safe.
 ///
 /// A pitch sounds the same on every string, so notes are tracked by pitch, not by position.
+///
+/// The range can be asked for several times over, as runs that turn around at each end. A run
+/// is done when all its notes have been played. A note missed on the way still has to be
+/// played, but the player needn't stop for it: once the turn is reached, notes played again
+/// count for the run after.
 public final class ScaleTracker: @unchecked Sendable {
     public struct State: Equatable, Sendable {
         /// Changes with every new target, so the screen can tell states apart.
         public var generation = 0
-        /// Pitches (MIDI) played so far.
-        public var played: Set<Int> = []
+        /// Pitches (MIDI) played so far in each run. A run after the first starts with the note
+        /// it turns on, already played.
+        public var runs: [Set<Int>] = [[]]
+        /// The run being played, from 0.
+        public var run = 0
+        /// Pitches played so far in this run.
+        public var played: Set<Int> { runs[run] }
         /// The right note sounding now.
         public var current: Int?
+        /// The run that note counted for.
+        public var currentRun = 0
         /// A note sounding now that isn't in the scale.
         public var wrong: Int?
         /// A scale note sounding now that is outside the range.
         public var outside: Int?
         /// Wrong notes since the target was set.
         public var mistakes = 0
-        /// True once every pitch has been played; stays true until the next target.
+        /// True once every pitch has been played in every run; stays true until the next target.
         public var complete = false
         /// Seconds from the first right note to the last.
         public var seconds: Double?
@@ -230,6 +250,8 @@ public final class ScaleTracker: @unchecked Sendable {
     private var firstTime: Double?
     private var lastCredited: Int?
     private var judged = false
+    /// The note sounding now has been counted.
+    private var counted = false
     /// The note still ringing when the target was set. It counts only once picked again.
     private var ringing: Int?
     private var quietest: Float = .infinity
@@ -239,7 +261,7 @@ public final class ScaleTracker: @unchecked Sendable {
 
     /// Starts listening for these pitches (empty stops). Returns the new generation.
     @discardableResult
-    public func setTarget(pitches: Set<Int>, scale: Set<PitchClass>) -> Int {
+    public func setTarget(pitches: Set<Int>, scale: Set<PitchClass>, runs: Int = 1) -> Int {
         lock.lock(); defer { lock.unlock() }
         self.pitches = pitches
         pitchClasses = scale
@@ -248,7 +270,11 @@ public final class ScaleTracker: @unchecked Sendable {
         firstTime = nil
         lastCredited = nil
         judged = false
+        counted = false
         var fresh = State()
+        fresh.runs = (0..<max(runs, 1)).map { i in
+            i == 0 ? [] : Set([Self.turn(after: i - 1, pitches)].compactMap { $0 })
+        }
         fresh.generation = state.generation + 1
         state = fresh
         return state.generation
@@ -267,6 +293,7 @@ public final class ScaleTracker: @unchecked Sendable {
             candidate = note
             since = time
             judged = false
+            counted = false
         }
         guard let note else {
             state.current = nil
@@ -299,7 +326,10 @@ public final class ScaleTracker: @unchecked Sendable {
             state.current = note
             state.wrong = nil
             state.outside = nil
-            credit(note, at: time)
+            if !counted {
+                counted = true
+                credit(note, at: time)
+            }
         } else {
             state.current = nil
             guard held >= wrongHoldTime, !judged else { return }
@@ -317,11 +347,30 @@ public final class ScaleTracker: @unchecked Sendable {
     private func credit(_ note: Int, at time: Double) {
         if firstTime == nil { firstTime = since }
         lastCredited = note
-        state.played.insert(note)
-        if state.played == pitches {
-            state.complete = true
-            state.seconds = time - (firstTime ?? time)
+        let run = state.run, next = run + 1
+        state.currentRun = run
+        if !state.runs[run].contains(note) {
+            state.runs[run].insert(note)
+        } else if next < state.runs.count, let turn = Self.turn(after: run, pitches), state.runs[run].contains(turn),
+                  !state.runs[next].contains(note) {
+            state.runs[next].insert(note)
+            state.currentRun = next
+        } else if run > 0, note == Self.turn(after: run - 1, pitches) {
+            state.currentRun = run - 1
         }
+        while state.runs[state.run] == pitches {
+            guard state.run + 1 < state.runs.count else {
+                state.complete = true
+                state.seconds = time - (firstTime ?? time)
+                return
+            }
+            state.run += 1
+        }
+    }
+
+    /// The note where a run turns around: the top of the first, the bottom of the second.
+    private static func turn(after run: Int, _ pitches: Set<Int>) -> Int? {
+        run % 2 == 0 ? pitches.max() : pitches.min()
     }
 
     /// In a fast run a note can end before `holdTime`. It counts if it is near the last note, as
@@ -329,7 +378,7 @@ public final class ScaleTracker: @unchecked Sendable {
     /// or more, or from one overtone to the next (a fifth or a fourth).
     private func creditBrief(_ note: Int, followedBy next: Int, at time: Double) {
         let drop = note - next
-        guard pitches.contains(note), !state.complete, ringing == nil, time - since >= briefHoldTime,
+        guard !counted, pitches.contains(note), !state.complete, ringing == nil, time - since >= briefHoldTime,
               let last = lastCredited, abs(note - last) <= 7,
               drop < 11, drop != 5, drop != 7 else { return }
         credit(note, at: time)
